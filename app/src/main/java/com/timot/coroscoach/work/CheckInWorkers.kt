@@ -36,7 +36,6 @@ import com.timot.coroscoach.agent.Readiness
 import com.timot.coroscoach.agent.ReadinessParser
 import com.timot.coroscoach.agent.SnapshotSection
 import com.timot.coroscoach.data.SecretUnavailableException
-import com.timot.coroscoach.data.SecureStore
 import com.timot.coroscoach.data.WellnessWrites
 import com.timot.coroscoach.data.db.ActionStatus
 import com.timot.coroscoach.data.db.DailyCheckEntity
@@ -51,7 +50,6 @@ import com.timot.coroscoach.widget.WidgetUpdater
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -345,6 +343,7 @@ object CheckInFlow {
         // Charge (Foster, VFC 7/28 j, ratio COROS) : affichée sans déclencher l'IA, transmise si le coach est appelé.
         val load = LoadSignals.lines(container, day, check.todayWorkouts.lines().filter { it.isNotBlank() })
         // Séance clé du jour sur des jambes chargées : commutation sans IA, prioritaire sur le feu vert et l'allègement.
+        // Douleur ou ressenti négatif déclaré : pas de commutation (LegSwitchFlow.Result.Unwell), le coach est appelé.
         if (runCatchingCancellable { legSwitch(context, container, check, day) }.getOrDefault(false)) return
         when (val outcome = CheckInDecision.decide(alerts, wellness)) {
             is CheckInDecision.Outcome.GreenLight -> {
@@ -452,7 +451,8 @@ object CheckInFlow {
         load: List<String>,
         attempt: Int,
     ) {
-        if (!container.secure.has(SecureStore.LLM_API_KEY).first()) {
+        // Coach non appelable en tâche de fond (clé, accord d'envoi ou analyses automatiques) : les signaux seuls.
+        if (!container.aiAllowed(background = true)) {
             container.db.dailyChecks().upsert(check.copy(status = DailyCheckStatus.LOCAL))
             Notifier.showSignals(context, check, reasons, load, weather = container.weatherTool.today())
             return

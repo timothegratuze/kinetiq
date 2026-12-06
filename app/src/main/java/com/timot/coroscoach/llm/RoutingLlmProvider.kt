@@ -24,6 +24,8 @@ data class RoutingConfig(
     val primaryModels: ModelSet,
     val fallback: LlmEndpoint?,
     val fallbackModels: ModelSet,
+    /** Envoi des données au fournisseur d'IA accepté par l'athlète ; faux : aucun appel au coach ne part. */
+    val consent: Boolean = true,
 )
 
 /** Fournisseur principal mis de côté après un quota épuisé, jusqu'à [until]. */
@@ -51,6 +53,8 @@ class RoutingLlmProvider(
         reasoningEffort: String?,
     ): LlmResponse {
         val c = config()
+        // Garde ultime : sans accord de l'athlète rien ne part, d'où que vienne l'appel (discussion, tâche de fond, outil).
+        if (!c.consent) throw LlmException(CONSENT_MISSING)
         val blocked = _block.value?.takeIf { clock() < it.until }
         val primary = c.primary
         if (primary != null && blocked == null) {
@@ -61,23 +65,16 @@ class RoutingLlmProvider(
                     .copy(servedBy = "${primary.name} · $model")
             } catch (e: LlmException) {
                 if (model == main) {
-                    when (e) {
-                        is LlmQuotaException -> block(e)
-                        // Panne (délai dépassé, erreur serveur persistante) : secours tout de suite, fournisseur mis de côté
-                        // quelques minutes seulement. Sans secours configuré, l'erreur remonte comme avant.
-                        is LlmTimeoutException, is LlmServerException -> if (c.fallback != null) blockFor(OUTAGE_BLOCK_MS, e.message ?: "Fournisseur indisponible")
-                        else -> throw e
-                    }
-                    if (c.fallback == null) throw e
+                    onMainFailure(e, c)
                 } else {
                     // Modèle léger ou approfondi refusé (palier, quota propre au modèle, nom inconnu) :
                     // le modèle principal du même fournisseur prend le relais, sans bloquer le fournisseur.
                     try {
                         return client.chat(primary, main, messages, tools, toolChoice, reasoningEffort)
                             .copy(servedBy = "${primary.name} · $main (repli : $model a échoué)")
-                    } catch (q: LlmQuotaException) {
-                        block(q)
-                        if (c.fallback == null) throw q
+                    } catch (e2: LlmException) {
+                        // Le modèle principal échoue aussi : même traitement qu'un appel direct (quota ou panne → secours).
+                        onMainFailure(e2, c)
                     }
                 }
             }
@@ -89,6 +86,20 @@ class RoutingLlmProvider(
         val model = c.fallbackModels.forTier(tier)
         return client.chat(fallback, model, messages, tools, toolChoice, reasoningEffort, timeoutMs = timeoutFor(tier))
             .copy(servedBy = "${fallback.name} · $model (secours)", fallback = true)
+    }
+
+    /**
+     * Échec du modèle principal. Quota : fournisseur mis de côté jusqu'à la reprise annoncée. Panne (délai dépassé,
+     * erreur serveur persistante) : mis de côté quelques minutes seulement, si un secours existe. Revient quand le
+     * secours doit prendre le relais ; relance [e] sinon (autre erreur, ou pas de secours configuré).
+     */
+    private fun onMainFailure(e: LlmException, c: RoutingConfig) {
+        when (e) {
+            is LlmQuotaException -> block(e)
+            is LlmTimeoutException, is LlmServerException -> if (c.fallback != null) blockFor(OUTAGE_BLOCK_MS, e.message ?: "Fournisseur indisponible")
+            else -> throw e
+        }
+        if (c.fallback == null) throw e
     }
 
     /** Modèle approfondi (Argon) : réflexion longue, Google recommande des délais de plusieurs minutes. */
@@ -142,6 +153,9 @@ class RoutingLlmProvider(
     }
 
     companion object {
+        /** Appel au coach sans accord d'envoi des données (« Données envoyées »). */
+        const val CONSENT_MISSING = "Envoi de tes données au fournisseur d'IA non accepté : ouvre « Données envoyées » dans les Réglages."
+
         const val DEFAULT_BLOCK_MS = 60 * 60_000L
 
         /** Panne passagère du fournisseur principal : réessayé après ce délai (choix de l'app). */

@@ -92,6 +92,39 @@ class AgentRunnerTest {
     }
 
     @Test
+    fun `proposition locale validee - appliquee dans l'app, COROS non touche`() = runBlocking {
+        db.profile().upsert(com.timot.coroscoach.data.db.AthleteProfileEntity(injuries = "Tendinite d'Achille (2025)"))
+        val conv = db.conversations().insert(ConversationEntity(title = "Profil"))
+        // Cartes telles que le coach les crée : avant / après calculés par l'app.
+        suspend fun card(id: String, args: String, title: String): PendingActionEntity {
+            val preview = LocalTools(db) { "snap" }.preview(LocalTools.UPDATE_PROFILE, kotlinx.serialization.json.Json.parseToJsonElement(args) as JsonObject) as LocalTools.Preview.Card
+            return PendingActionEntity(
+                conversationId = conv, toolCallId = id, toolName = LocalTools.UPDATE_PROFILE, argumentsJson = args, title = title,
+                before = preview.before, after = preview.after,
+            )
+        }
+        val ok = db.actions().insert(card("p1", """{"injuries":"RAS"}""", "Profil : Blessures"))
+        val refused = db.actions().insert(card("p2", """{"goals":"Sub 40 au 10 km"}""", "Profil : Objectifs"))
+        val r = runner { _, _ -> ToolOutcome("ne doit pas partir", isError = false) }
+
+        r.approve(ok).join()
+        r.reject(refused).join()
+
+        assertEquals(ActionStatus.EXECUTED, db.actions().get(ok)!!.status)
+        assertEquals("RAS", db.profile().get()!!.injuries)
+        // Refusée : le profil n'a pas bougé.
+        assertEquals(ActionStatus.REJECTED, db.actions().get(refused)!!.status)
+        assertEquals("", db.profile().get()!!.goals)
+        // Écriture dans l'app : rien n'est envoyé à COROS, le cache COROS n'est pas relu.
+        assertEquals(0, writes.get())
+        assertEquals(0, invalidations.get())
+        val messages = db.messages().list(conv)
+        assertTrue(messages.any { it.role == Role.EVENT && it.content == "Appliqué : « Profil : Blessures »." })
+        assertTrue(messages.any { it.hidden && it.content!!.contains("appliquée dans l'app") })
+        assertTrue(messages.any { it.hidden && it.content!!.endsWith("« Profil : Objectifs ». Rien n'a été modifié dans l'app.") })
+    }
+
+    @Test
     fun `lot valide d'un toucher - envoi dans l'ordre, decochees refusees, arret sur issue inconnue`() = runBlocking {
         val conv = db.conversations().insert(ConversationEntity(title = "Semaine"))
         val ids = listOf("Lundi", "Mardi", "Jeudi", "Samedi").map { day ->

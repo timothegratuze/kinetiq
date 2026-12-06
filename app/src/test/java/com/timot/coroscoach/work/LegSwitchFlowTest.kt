@@ -7,9 +7,11 @@ import com.timot.coroscoach.agent.SnapshotSection
 import com.timot.coroscoach.agent.StrengthEntry
 import com.timot.coroscoach.data.db.ActionStatus
 import com.timot.coroscoach.data.db.ConversationEntity
+import com.timot.coroscoach.data.db.Feeling
 import com.timot.coroscoach.data.db.PendingActionEntity
 import com.timot.coroscoach.data.db.RaceEntity
 import com.timot.coroscoach.data.db.RacePriority
+import com.timot.coroscoach.data.db.WellnessEntity
 import com.timot.coroscoach.testutil.FakeCoros
 import com.timot.coroscoach.testutil.TestCoachApp
 import kotlinx.coroutines.runBlocking
@@ -129,5 +131,19 @@ class LegSwitchFlowTest {
         db.races().insert(RaceEntity(name = "10 km de Sant Martí", date = tomorrow.toString(), priority = RacePriority.C))
         assertEquals(LegSwitchFlow.Result.RaceDay, LegSwitchFlow.check(container, tomorrow, today = today, force = true))
         assertTrue(db.conversations().all().none { it.title.startsWith("Jambes chargées") })
+    }
+
+    @Test
+    fun `douleur ou ressenti negatif declare - pas de commutation, le coach d'abord`() = runBlocking {
+        setUpCoros()
+        heavySquat()
+        db.wellness().upsert(WellnessEntity(date = today.toString(), pain = true, painNote = "genou"))
+        assertEquals(LegSwitchFlow.Result.Unwell, LegSwitchFlow.check(container, tomorrow, today = today, force = true))
+        db.wellness().upsert(WellnessEntity(date = today.toString(), feeling = Feeling.BAD))
+        assertEquals(LegSwitchFlow.Result.Unwell, LegSwitchFlow.check(container, tomorrow, today = today, force = true))
+        assertTrue(db.conversations().all().none { it.title.startsWith("Jambes chargées") })
+        // Courbatures seules : c'est le cas que la commutation traite, elle reste possible.
+        db.wellness().upsert(WellnessEntity(date = today.toString(), soreness = 4))
+        assertTrue(LegSwitchFlow.check(container, tomorrow, today = today, force = true) != LegSwitchFlow.Result.Unwell)
     }
 }

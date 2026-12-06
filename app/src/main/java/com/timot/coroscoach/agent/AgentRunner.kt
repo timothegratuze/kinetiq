@@ -190,7 +190,8 @@ class AgentRunner(
                 conversationId = action.conversationId,
                 role = Role.USER,
                 hidden = true,
-                content = "[Système] L'athlète a refusé la proposition #${action.id} « ${action.title} ». Rien n'a été modifié dans COROS.",
+                content = "[Système] L'athlète a refusé la proposition #${action.id} « ${action.title} ». Rien n'a été modifié dans " +
+                    if (action.toolName in LocalTools.NEEDS_APPROVAL) "l'app." else "COROS.",
             ),
         )
     }
@@ -222,21 +223,41 @@ class AgentRunner(
     /** Au démarrage : un envoi resté « en cours » (app tuée pendant l'envoi) a pu atteindre COROS, son issue est inconnue. */
     suspend fun recoverInterrupted() {
         db.actions().executingBefore(startedAt).forEach { action ->
-            if (db.actions().markUnknown(action.id) == 1) record(action, ActionStatus.UNKNOWN, "app fermée pendant l'envoi")
+            if (db.actions().markUnknown(action.id) == 0) return@forEach
+            // Écriture dans l'app (profil, charpente) : rejouable sans risque, un simple échec à réessayer.
+            if (action.toolName in LocalTools.NEEDS_APPROVAL) {
+                record(action, ActionStatus.FAILED, "app fermée pendant l'application")
+            } else {
+                record(action, ActionStatus.UNKNOWN, "app fermée pendant l'envoi")
+            }
         }
     }
 
-    /** Exécute l'action dans COROS. Renvoie l'id de conversation, ou null si rien à faire (déjà prise par un autre tap). */
+    /**
+     * Exécute l'action validée : dans COROS, ou dans l'app pour un outil local à valider ([LocalTools.NEEDS_APPROVAL]).
+     * Renvoie l'id de conversation, ou null si rien à faire (déjà prise par un autre tap).
+     */
     private suspend fun execute(actionId: Long): Long? {
         if (db.actions().claim(actionId) == 0) return null
         val action = db.actions().get(actionId) ?: return null
+        val local = action.toolName in LocalTools.NEEDS_APPROVAL
 
         val (status, text) = try {
-            // Réparation aussi au moment d'exécuter : une proposition créée avant le correctif reste rejouable.
-            val outcome = writeCoros(action.toolName, ArgumentRepair.repair(Json.parseToJsonElement(action.argumentsJson).jsonObject))
-            (if (outcome.isError) ActionStatus.FAILED else ActionStatus.EXECUTED) to outcome.text
+            if (local) {
+                // Écriture dans l'app : appliquée ou non, jamais d'issue inconnue ; COROS n'est pas touché.
+                val (applied, result) = agent.applyLocal(
+                    action.toolName, Json.parseToJsonElement(action.argumentsJson).jsonObject, action.before, action.after,
+                )
+                (if (applied) ActionStatus.EXECUTED else ActionStatus.FAILED) to result
+            } else {
+                // Réparation aussi au moment d'exécuter : une proposition créée avant le correctif reste rejouable.
+                val outcome = writeCoros(action.toolName, ArgumentRepair.repair(Json.parseToJsonElement(action.argumentsJson).jsonObject))
+                (if (outcome.isError) ActionStatus.FAILED else ActionStatus.EXECUTED) to outcome.text
+            }
         } catch (e: CancellationException) {
-            withContext(NonCancellable) { record(action, ActionStatus.UNKNOWN, "envoi interrompu") }
+            withContext(NonCancellable) {
+                if (local) record(action, ActionStatus.FAILED, "application interrompue") else record(action, ActionStatus.UNKNOWN, "envoi interrompu")
+            }
             throw e
         } catch (e: UncertainWriteException) {
             // Requête partie sans réponse : COROS a pu l'appliquer, un renvoi pourrait créer un doublon.
@@ -245,8 +266,8 @@ class AgentRunner(
             ActionStatus.FAILED to (e.message ?: e.javaClass.simpleName)
         }
         record(action, status, text)
-        // Issue inconnue : COROS a peut-être changé, le cache est relu aussi.
-        if (status != ActionStatus.FAILED) {
+        // Issue inconnue : COROS a peut-être changé, le cache est relu aussi. Une écriture dans l'app ne change pas COROS.
+        if (status != ActionStatus.FAILED && !local) {
             invalidateCache()
             onCorosChanged()
         }
@@ -259,6 +280,10 @@ class AgentRunner(
         db.actions().update(
             action.copy(status = status, resultText = text.take(4_000), updatedAt = System.currentTimeMillis()),
         )
+        if (action.toolName in LocalTools.NEEDS_APPROVAL) {
+            recordLocal(action, status, text)
+            return
+        }
         val note = when (status) {
             ActionStatus.EXECUTED ->
                 "[Système] L'athlète a validé la proposition #${action.id} « ${action.title} » (${action.toolName}) : exécutée dans COROS. " +
@@ -284,6 +309,26 @@ class AgentRunner(
                             "Regarde dans l'app COROS si la modification y est, puis indique-le sur la carte."
                     else -> Events.FAILURE + "« ${action.title} » refusé par COROS : ${text.take(200)}. Demande au coach de corriger si besoin."
                 },
+            ),
+        )
+    }
+
+    /** Suite de [record] pour une écriture dans l'app (profil, charpente) : appliquée ou non, COROS n'est pas concerné. */
+    private suspend fun recordLocal(action: PendingActionEntity, status: String, text: String) {
+        val applied = status == ActionStatus.EXECUTED
+        val note = if (applied) {
+            "[Système] L'athlète a validé la proposition #${action.id} « ${action.title} » (${action.toolName}) : appliquée dans l'app. " +
+                "Résultat : ${text.take(4_000)}\nConfirme en une phrase, puis reprends là où tu attendais cette validation."
+        } else {
+            "[Système] La proposition #${action.id} « ${action.title} » (${action.toolName}) n'a pas pu être appliquée dans l'app : " +
+                "${text.take(800)}. Explique brièvement et propose une correction si possible."
+        }
+        db.messages().insert(MessageEntity(conversationId = action.conversationId, role = Role.USER, hidden = true, content = note))
+        db.messages().insert(
+            MessageEntity(
+                conversationId = action.conversationId,
+                role = Role.EVENT,
+                content = if (applied) "Appliqué : « ${action.title} »." else Events.FAILURE + "« ${action.title} » non appliqué : ${text.take(200)}.",
             ),
         )
     }

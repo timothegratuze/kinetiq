@@ -193,7 +193,8 @@ class OpenAiCompatClient(private val http: HttpClient) {
         }
         if (status != 429 || !body.contains("Quota exceeded", ignoreCase = true)) return null
         val limit = Regex("""limit: (\d+), model: ([\w.\-]+)""").find(body)?.let { "${it.groupValues[1]} requêtes/jour sur ${it.groupValues[2]}" }
-        val retry = Regex("""retry in ((?:\d+h)?(?:\d+m)?)""").find(body)?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
+        // « m » suivi de « s » : des millisecondes (« 500ms »), pas des minutes.
+        val retry = Regex("""retry in ((?:\d+h)?(?:\d+m(?!s))?)""").find(body)?.groupValues?.get(1)?.takeIf { it.isNotEmpty() }
         val freeTier = body.contains("free_tier", ignoreCase = true)
         val message = buildString {
             append("Quota $provider épuisé")
@@ -207,13 +208,23 @@ class OpenAiCompatClient(private val http: HttpClient) {
         return LlmQuotaException(message, retryAfterMs(body))
     }
 
-    /** « Please retry in 14h18m46.59s » → millisecondes. */
+    /**
+     * « Please retry in 14h18m46.59s » → millisecondes. La durée suit le format Go : sous la seconde elle s'écrit
+     * « 513.2ms » (voire « 250µs »), à ne pas lire comme des minutes ni laisser sans délai (blocage d'une heure).
+     */
     internal fun retryAfterMs(body: String): Long? {
-        val m = Regex("""retry in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?""").find(body) ?: return null
+        val m = Regex("""retry in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)(ms|µs|us|ns|s))?""").find(body) ?: return null
         val hours = m.groupValues[1].toLongOrNull() ?: 0
         val minutes = m.groupValues[2].toLongOrNull() ?: 0
-        val seconds = m.groupValues[3].toDoubleOrNull() ?: 0.0
-        val total = (hours * 3600 + minutes * 60) * 1000 + (seconds * 1000).toLong()
+        val value = m.groupValues[3].toDoubleOrNull() ?: 0.0
+        val rest = when (m.groupValues[4]) {
+            "s" -> (value * 1000).toLong()
+            "ms" -> value.toLong().coerceAtLeast(if (value > 0) 1 else 0)
+            "" -> 0L
+            // Microsecondes, nanosecondes : une milliseconde suffit.
+            else -> if (value > 0) 1L else 0L
+        }
+        val total = (hours * 3600 + minutes * 60) * 1000 + rest
         return total.takeIf { it > 0 }
     }
 

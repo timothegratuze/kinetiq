@@ -49,12 +49,14 @@ internal fun SwitchRow(
     onChange: (Boolean) -> Unit,
     caption: String? = null,
     description: String = title,
+    /** Faux : l'interrupteur est grisé et annoncé désactivé (réglage qui dépend d'un autre). */
+    enabled: Boolean = true,
 ) {
     ListRow(
         title = title,
         caption = caption,
         trailing = {
-            Switch(modifier = Modifier.semantics { contentDescription = description }, checked = checked, onCheckedChange = onChange)
+            Switch(modifier = Modifier.semantics { contentDescription = description }, checked = checked, onCheckedChange = onChange, enabled = enabled)
         },
     )
 }

@@ -88,7 +88,7 @@ object EveningFlow {
         val missed = if (checkMissed) runCatchingCancellable { MissedFlow.check(container, schedule, day.date) } else Result.success(emptyList())
         val taper = if (settings.racePrepEnabled) runCatchingCancellable { TaperFlow.assess(container, schedule, today = day.date)?.takeIf { TaperFlow.due(it, day.date) } }.getOrNull() else null
         // Séance clé de demain sur des jambes chargées : commutation sans IA, sa propre notification (signalée une fois).
-        val legs = runCatchingCancellable { LegSwitchFlow.check(container, day.date.plusDays(1), schedule) }
+        val legs = runCatchingCancellable { LegSwitchFlow.check(container, day.date.plusDays(1), schedule, today = day.date) }
         (legs.getOrNull() as? LegSwitchFlow.Result.Proposed)?.let { Notifier.showLegSwitch(context, it) }
         val known = container.db.agenda().keys().toSet()
         // Seuls les nouveaux événements : ce qui a déjà été signalé (et vu) ne revient pas dans la notification suivante.

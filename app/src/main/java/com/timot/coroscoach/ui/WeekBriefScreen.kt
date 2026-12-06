@@ -244,7 +244,12 @@ fun WeekBriefScreen(
                             onClick = {
                                 sending = true
                                 scope.launch {
-                                    val result = runCatchingCancellable { SundayFlow.send(container, start, today, wait = false) }
+                                    val result = runCatchingCancellable {
+                                        check(container.aiAllowed(background = false)) {
+                                            "clé API absente ou envoi des données non accepté (Réglages → Données envoyées)"
+                                        }
+                                        SundayFlow.send(container, start, today, wait = false)
+                                    }
                                     sending = false
                                     val id = result.getOrNull()
                                     // Envoyé : la discussion du coach remplace l'écran ; échec : dit, plus silencieux.
@@ -256,7 +261,7 @@ fun WeekBriefScreen(
                                 }
                             },
                         ) { Text(if (sending) "Envoi…" else "Envoyer au coach") }
-                        Text("Sans envoi, le brief part tel quel à 22 h le dimanche. La semaine générée attend ta validation avant COROS.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Sans envoi, le brief part tel quel à 22 h le dimanche si les analyses automatiques sont activées. La semaine générée attend ta validation avant COROS.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

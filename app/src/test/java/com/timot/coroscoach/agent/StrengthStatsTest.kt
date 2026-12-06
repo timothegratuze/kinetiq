@@ -13,6 +13,7 @@ class StrengthStatsTest {
     fun `1RM estime et progression par exercice`() {
         assertEquals(81.67, StrengthParser.e1rm(70.0, 5), 0.01) // 70 × (1 + 5/30)
         assertEquals(0.0, StrengthParser.e1rm(0.0, 10), 0.0) // poids du corps
+        assertEquals(100.0, StrengthParser.e1rm(100.0, 1), 0.0) // une répétition : la charge levée, sans majoration
         val a = session("1", "2026-09-20", listOf(StrengthSet("Bench Press", 5, 70.0, 30.0), StrengthSet("Bench Press", 8, 60.0, 30.0)))
         val b = session("2", "2026-10-11", listOf(StrengthSet("Bench Press", 5, 72.5, 30.0), StrengthSet("Pull Up", 8, 0.0, 30.0)))
         val p = StrengthStats.progression(listOf(a, b)).single()

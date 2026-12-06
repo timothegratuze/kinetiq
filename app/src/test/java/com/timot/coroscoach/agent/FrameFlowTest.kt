@@ -92,9 +92,20 @@ class FrameFlowTest {
         val none = tools.execute(LocalTools.BUILD_FRAME, Json.parseToJsonElement("""{"run_days":4}""").jsonObject)
         assertTrue(none, none.startsWith("Aucune course A à venir"))
         db.races().insert(RaceEntity(name = "Cursa Sant Martí", date = LocalDate.now().plusWeeks(12).toString(), distanceKm = 10.0, priority = RacePriority.A))
+        // Aperçu de la carte à valider : la charpente est calculée, rien n'est enregistré.
+        val card = tools.preview(LocalTools.BUILD_FRAME, Json.parseToJsonElement("""{"run_days":4}""").jsonObject) as LocalTools.Preview.Card
+        assertTrue(card.title, card.title.startsWith("Nouvelle charpente : Modèle 10 km : Cursa Sant Martí"))
+        assertEquals("Aucune charpente active", card.before)
+        assertTrue(card.detail.lines().count { it.startsWith("- ") } >= 12)
+        assertEquals(null, db.frames().active())
+        assertTrue(db.frames().all().isEmpty())
         val result = tools.execute(LocalTools.BUILD_FRAME, Json.parseToJsonElement("""{"run_days":4}""").jsonObject)
         assertTrue(result, result.startsWith("Charpente enregistrée et active (onglet Plan) : Modèle 10 km : Cursa Sant Martí"))
         assertTrue(result.lines().count { it.startsWith("- ") } >= 12)
+        // L'aperçu annonçait ce qui a été enregistré, et une nouvelle carte dirait quelle charpente elle archive.
+        assertEquals(card.detail, result.removePrefix("Charpente enregistrée et active (onglet Plan) : "))
+        val again = tools.preview(LocalTools.BUILD_FRAME, Json.parseToJsonElement("""{"run_days":5}""").jsonObject) as LocalTools.Preview.Card
+        assertTrue(again.before, again.before.startsWith("Charpente active : Modèle 10 km : Cursa Sant Martí") && again.before.endsWith("(archivée si tu valides)"))
         assertEquals("Charpente enregistrée et active : Modèle 10 km : Cursa Sant Martí le ${LocalDate.now().plusWeeks(12).format(java.time.format.DateTimeFormatter.ofPattern("d/MM"))}, 4 jours de course, volume de départ ${db.frames().active()!!.baseKm.fr(1)} km, pic ${db.frames().active()!!.peakKm.fr(1)} km.", tools.audit(LocalTools.BUILD_FRAME, Json.parseToJsonElement("{}").jsonObject, result))
     }
 

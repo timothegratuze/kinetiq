@@ -11,6 +11,7 @@ import com.timot.coroscoach.data.db.RacePriority
 import com.timot.coroscoach.data.db.Role
 import com.timot.coroscoach.data.runCatchingCancellable
 import com.timot.coroscoach.llm.LlmProvider
+import com.timot.coroscoach.llm.LlmResponse
 import com.timot.coroscoach.llm.LlmToolCall
 import com.timot.coroscoach.llm.ModelTier
 import com.timot.coroscoach.llm.Msg
@@ -210,10 +211,9 @@ class CoachAgent(
                 return
             }
             if (response.toolCalls.isEmpty() || forceAnswer) {
-                if (content.isNullOrBlank()) {
-                    db.messages().insert(
-                        MessageEntity(conversationId = conversationId, role = Role.EVENT, content = "Le modèle n'a renvoyé aucune réponse."),
-                    )
+                // Réponse vide, ou coupée par la limite de longueur : la cause est dite, pas une réponse en apparence complète.
+                endNote(response, content)?.let {
+                    db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.EVENT, content = it))
                 }
                 return
             }
@@ -226,7 +226,7 @@ class CoachAgent(
                     Prompts.CONSULT_DEEP -> if (ToolScope.allowsDeep(mode)) "Transmis au modèle approfondi."
                     else "Erreur : outil indisponible dans ce mode. Propose toi-même les ajustements des prochains jours."
                     Prompts.LOAD_WRITE_TOOLS -> loadWrite(call, writeDefs.keys, loaded)
-                    else -> executeTool(conversationId, call, kinds) { it in sent }
+                    else -> executeTool(conversationId, call, kinds, truncated = response.truncated) { it in sent }
                 }
                 db.messages().insert(
                     MessageEntity(
@@ -492,26 +492,31 @@ class CoachAgent(
     /**
      * Prévu face à réalisé des 7 derniers jours (bilan hebdo) : calendrier passé et activités relus dans COROS (deux
      * appels), complétés par les activités déjà en base si la relecture échoue. Null sans séance prévue. Gardé 2 h,
-     * comme l'instantané : les questions de suivi du bilan ne relisent pas COROS.
+     * comme l'instantané : les questions de suivi du bilan ne relisent pas COROS. Une lecture COROS en échec n'est pas
+     * gardée : une panne passagère ne masque pas le prévu face au réalisé pendant 2 h, le tour suivant relit.
      */
     private suspend fun weekCompliance(tools: List<ToolSpec>, today: LocalDate, known: List<ActivityLogEntity>): String? {
         complianceCache?.takeIf { it.first == today && System.currentTimeMillis() - it.second < COMPLIANCE_TTL_MS }?.let { return it.third }
-        return readCompliance(tools, today, known).also { complianceCache = Triple(today, System.currentTimeMillis(), it) }
+        val (text, complete) = readCompliance(tools, today, known)
+        if (complete) complianceCache = Triple(today, System.currentTimeMillis(), text)
+        return text
     }
 
-    private suspend fun readCompliance(tools: List<ToolSpec>, today: LocalDate, known: List<ActivityLogEntity>): String? {
+    /** Texte du prévu face au réalisé, et vrai si toutes les lectures COROS ont abouti. */
+    private suspend fun readCompliance(tools: List<ToolSpec>, today: LocalDate, known: List<ActivityLogEntity>): Pair<String?, Boolean> {
         val window = DateWindow(-(PlanCompliance.DAYS - 1), 0)
+        var complete = true
         suspend fun read(name: String): String? {
             val tool = tools.firstOrNull { it.name == name } ?: return null
             val outcome = runCatchingCancellable { coros.call(name, ArgFiller.fill(tool.properties, tool.required, window, today)) }.getOrNull()
-            return outcome?.takeUnless { it.isError }?.text
+            return outcome?.takeUnless { it.isError }?.text.also { if (it == null) complete = false }
         }
         val planned = read(SnapshotSection.SCHEDULE.tool)?.let(ScheduleParser::parse).orEmpty()
         // Rien avant aujourd'hui : semaine sans plan, ou calendrier passé non renvoyé (pas de bilan sur un seul jour).
-        if (planned.none { (it.isoDate ?: "") < today.toString() }) return null
+        if (planned.none { (it.isoDate ?: "") < today.toString() }) return null to complete
         val fresh = read(SnapshotSection.ACTIVITIES.tool)?.let(MetricsParser::activities).orEmpty()
-        val report = PlanCompliance.compute(planned, fresh + known, today) ?: return null
-        return PlanCompliance.describe(report)
+        val report = PlanCompliance.compute(planned, fresh + known, today) ?: return null to complete
+        return PlanCompliance.describe(report) to complete
     }
 
     /**
@@ -607,7 +612,11 @@ class CoachAgent(
                 )
                 db.conversations().touch(conversationId)
                 if (response.toolCalls.isEmpty()) {
-                    if (content.isNullOrBlank()) concludeLocally(conversationId, startedAt)
+                    if (content.isNullOrBlank()) {
+                        concludeLocally(conversationId, startedAt, response)
+                    } else if (response.truncated) {
+                        db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.EVENT, content = TRUNCATED_NOTE))
+                    }
                     return
                 }
                 // Outils toujours exécutés, même au dernier appel (le modèle peut ignorer « sans outil ») :
@@ -617,7 +626,7 @@ class CoachAgent(
                         MessageEntity(
                             conversationId = conversationId,
                             role = Role.TOOL,
-                            content = executeTool(conversationId, call, kinds),
+                            content = executeTool(conversationId, call, kinds, truncated = response.truncated),
                             toolCallId = call.id,
                             toolName = call.name,
                             hidden = true,
@@ -625,7 +634,7 @@ class CoachAgent(
                     )
                 }
                 if (forceAnswer) {
-                    if (content.isNullOrBlank()) concludeLocally(conversationId, startedAt)
+                    if (content.isNullOrBlank()) concludeLocally(conversationId, startedAt, response)
                     return
                 }
             }
@@ -662,7 +671,11 @@ class CoachAgent(
     }
 
     /** Pas de texte du modèle approfondi : l'app résume elle-même les propositions créées pendant la consultation. */
-    private suspend fun concludeLocally(conversationId: Long, since: Long) {
+    private suspend fun concludeLocally(conversationId: Long, since: Long, response: LlmResponse) {
+        // Réponse vide pour une cause connue (filtre de contenu, limite de longueur) : dite avant le résumé de l'app.
+        if (response.filtered || response.truncated) {
+            endNote(response, null)?.let { db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.EVENT, content = it)) }
+        }
         val proposals = db.actions().list(conversationId).filter { it.createdAt >= since }
         val text = if (proposals.isEmpty()) {
             "Le modèle approfondi n'a renvoyé ni réponse ni proposition. Relance ta demande, ou précise-la."
@@ -753,13 +766,21 @@ class CoachAgent(
         conversationId: Long,
         call: LlmToolCall,
         kinds: Map<String, ToolCatalog.Kind>,
+        /** Réponse coupée par la limite de longueur : des arguments illisibles sont alors incomplets, pas mal formés. */
+        truncated: Boolean = false,
         /** Outil d'écriture dont le schéma a été envoyé au modèle (toujours vrai pour le modèle approfondi). */
         writable: (String) -> Boolean = { true },
     ): String {
+        val cut = "Erreur : réponse coupée par la limite de longueur, arguments de ${call.name} incomplets. " +
+            "Refais l'appel avec des arguments plus courts, un seul appel d'outil à la fois."
+        // Réponse coupée avant le moindre argument : l'outil n'est pas exécuté avec des arguments vides.
+        if (truncated && call.argumentsJson.isBlank()) return cut
         val args = runCatchingCancellable { json.parseToJsonElement(call.argumentsJson.ifBlank { "{}" }).jsonObject }
-            .getOrElse { return "Erreur : arguments JSON invalides (${it.message})." }
+            .getOrElse { return if (truncated) cut else "Erreur : arguments JSON invalides (${it.message})." }
         return try {
             when {
+                // Profil et charpente : rien n'est écrit ici, une carte à valider est créée (comme une écriture COROS).
+                call.name in LocalTools.NEEDS_APPROVAL && call.name in localTools.names -> proposeLocal(conversationId, call, args)
                 call.name in localTools.names -> localTools.execute(call.name, args, turnMemories[conversationId]).also { result ->
                     // Écritures locales (profil, mémoire, courses) : visibles dans la discussion.
                     localTools.audit(call.name, args, result)?.let {
@@ -840,6 +861,58 @@ class CoachAgent(
         }.toString()
     }
 
+    /**
+     * Outil local à valider ([LocalTools.NEEDS_APPROVAL]) : aucune écriture, une carte « avant / après » calculée par
+     * l'app attend le tap de l'athlète ([applyLocal] l'applique alors). Carte à part, jamais dans un lot COROS.
+     */
+    private suspend fun proposeLocal(conversationId: Long, call: LlmToolCall, args: JsonObject): String {
+        val card = when (val preview = localTools.preview(call.name, args)) {
+            is LocalTools.Preview.None -> return preview.text
+            is LocalTools.Preview.Card -> preview
+        }
+        val arguments = args.toString()
+        // Même demande déjà en attente dans la discussion : pas de seconde carte.
+        val id = db.actions().pending(conversationId).firstOrNull { it.toolName == call.name && it.argumentsJson == arguments }?.id
+            ?: db.actions().insert(
+                PendingActionEntity(
+                    conversationId = conversationId,
+                    toolCallId = call.id,
+                    toolName = call.name,
+                    argumentsJson = arguments,
+                    title = card.title,
+                    before = card.before,
+                    after = card.after,
+                ),
+            )
+        return buildJsonObject {
+            put("status", "pending_user_approval")
+            put("action_id", id)
+            put(
+                "message",
+                "Proposition présentée à l'athlète sous forme de carte à valider (avant / après). Rien n'est modifié tant qu'il " +
+                    "n'a pas validé : ne la présente pas comme faite, et n'enchaîne pas sur une étape qui en dépend.",
+            )
+            if (card.detail.isNotBlank()) put("apercu", card.detail)
+        }.toString()
+    }
+
+    /**
+     * Applique un outil local validé par l'athlète. Vrai si l'écriture a eu lieu, avec le texte du résultat. [before] et
+     * [after] sont ceux de la carte : s'ils ne sont plus vrais (profil modifié entre-temps, charpente recalculée un autre
+     * jour), rien n'est appliqué à l'aveugle.
+     */
+    suspend fun applyLocal(name: String, args: JsonObject, before: String?, after: String?): Pair<Boolean, String> {
+        when (val now = localTools.preview(name, args)) {
+            // Profil déjà dans l'état demandé : rien à écrire, la carte est honorée.
+            is LocalTools.Preview.None -> return (name == LocalTools.UPDATE_PROFILE && now.text.startsWith("Profil déjà à jour")) to now.text
+            is LocalTools.Preview.Card -> if (now.before != before || now.after != after) {
+                return false to "La situation a changé depuis cette proposition : rien n'a été appliqué. Redemande-la au coach."
+            }
+        }
+        val result = localTools.execute(name, args)
+        return localTools.applied(name, result) to result
+    }
+
     private companion object {
         /** idInPlan de la séance remplacée, dans le champ `remplace` du résumé. */
         val REPLACED_ID = Regex("""idInPlan\D{0,3}(\d+)""", RegexOption.IGNORE_CASE)
@@ -852,6 +925,17 @@ class CoachAgent(
         const val DIGEST_MAX_CHARS = 24_000
         const val COMPLIANCE_TTL_MS = 2 * 60 * 60_000L
         const val DIGEST_TOOL_CHARS = 6_000
+
+        /** Sous une réponse coupée par la limite de longueur du modèle. */
+        const val TRUNCATED_NOTE = "Réponse coupée : le modèle a atteint sa limite de longueur. Demande-lui la suite."
+    }
+
+    /** Fin de tour sans réponse complète : ce que l'athlète doit savoir (réponse vide et sa cause, ou réponse coupée). */
+    private fun endNote(response: LlmResponse, content: String?): String? = when {
+        !content.isNullOrBlank() -> TRUNCATED_NOTE.takeIf { response.truncated }
+        response.filtered -> "Réponse retenue par le filtre de contenu du fournisseur. Reformule ta demande."
+        response.truncated -> "Le modèle a atteint sa limite de longueur avant de répondre. Relance ta demande, ou découpe-la."
+        else -> "Le modèle n'a renvoyé aucune réponse."
     }
 
     private fun textOf(element: JsonElement): String = when (element) {

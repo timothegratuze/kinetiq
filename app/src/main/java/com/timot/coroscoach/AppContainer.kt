@@ -65,12 +65,14 @@ import java.time.ZonedDateTime
  * Injection de dépendances manuelle (appli mono-module, mono-utilisateur).
  * [secure] et [engine] : tests seulement (stockage sans Keystore, faux serveurs COROS et IA).
  * [clock] : horloge des tâches de fond, de l'instantané COROS et du coach (fixée par les tests).
+ * [corosRetryDelayMs] : pause avant le nouvel essai d'une lecture COROS (nulle dans les tests).
  */
 class AppContainer(
     context: Context,
     val secure: SecureStore = SecureStore(context),
     engine: HttpClientEngine? = null,
     val clock: Clock = Clock.systemDefaultZone(),
+    corosRetryDelayMs: (Throwable) -> Long = { CorosMcpClient.defaultRetryDelayMs(it) },
 ) {
     private val appContext = context.applicationContext
 
@@ -111,7 +113,7 @@ class AppContainer(
     /** Journal technique hors tâches de fond (connexion COROS, erreurs COROS, premier plan). */
     val techLog = TechLog(db)
     val corosAuth = CorosAuth(secure, settings, http, appScope, techLog)
-    val mcp = CorosMcpClient(corosAuth, settings, techLog, engine)
+    val mcp = CorosMcpClient(corosAuth, settings, techLog, engine, corosRetryDelayMs)
     val llm = RoutingLlmProvider(OpenAiCompatClient(http), config = {
         val s = settings.current()
         val primaryKey = secure.get(SecureStore.LLM_API_KEY)?.trim().orEmpty()
@@ -125,6 +127,7 @@ class AppContainer(
                 LlmEndpoint("MiMo", s.fallbackBaseUrl, it)
             },
             fallbackModels = ModelSet(light = s.fallbackLightModel, main = s.fallbackModel, deep = s.fallbackPlanModel),
+            consent = s.aiConsent,
         )
     })
     /** Dernière récup COROS lue (accueil). */
@@ -191,6 +194,15 @@ class AppContainer(
     )
 
     /** Clé LLM présente et COROS connecté. */
-    suspend fun isReady(): Boolean =
-        secure.has(SecureStore.LLM_API_KEY).first() && corosAuth.hasSession()
+    suspend fun isReady(background: Boolean = false): Boolean = aiAllowed(background) && corosAuth.hasSession()
+
+    /**
+     * Le coach peut-il être appelé ? Clé IA présente et envoi des données accepté (« Données envoyées ») ; en tâche de
+     * fond ([background]), il faut aussi que les analyses automatiques aient été activées.
+     */
+    suspend fun aiAllowed(background: Boolean): Boolean {
+        if (!secure.has(SecureStore.LLM_API_KEY).first()) return false
+        val s = settings.current()
+        return s.aiConsent && (!background || s.autoAi)
+    }
 }

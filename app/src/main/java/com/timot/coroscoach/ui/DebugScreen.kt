@@ -245,6 +245,7 @@ fun DebugScreen(container: AppContainer, onBack: () -> Unit) {
                                             LegSwitchFlow.Result.NoConflict -> "Pas de séance clé demain sur des jambes chargées."
                                             LegSwitchFlow.Result.NoSchedule -> "Calendrier COROS illisible."
                                             LegSwitchFlow.Result.RaceDay -> "Course prévue demain : pas de commutation."
+                                            LegSwitchFlow.Result.Unwell -> "Douleur ou ressenti négatif déclaré aujourd'hui : pas de commutation, le coach d'abord."
                                             is LegSwitchFlow.Result.AlreadyProposed -> "Déjà proposé : ${r.key}"
                                         }
                                     }.getOrElse { "Échec : ${it.message}" }

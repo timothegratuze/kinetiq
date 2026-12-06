@@ -136,4 +136,19 @@ class ReadinessTest {
         assertEquals(null, ReadinessParser.corosFailure(down + (SnapshotSection.RECOVERY to "Recovery Status\n\nRecovery: 90%")))
         assertEquals(null, ReadinessParser.corosFailure(emptyMap()))
     }
+
+    @Test
+    fun `FC repos, pas de moyenne de reference sous 3 autres jours`() {
+        fun withHr(vararg lines: String) =
+            sections + (SnapshotSection.RESTING_HR to "Resting Heart Rate — Last 7 days\n\n" + lines.joinToString("\n"))
+        // Une seule autre nuit : 56 contre 50 n'est pas une alerte, faute de base de comparaison.
+        val one = ReadinessParser.parse(withHr("2026-10-14: 56 bpm", "2026-10-13: 50 bpm"), today)
+        assertEquals(56, one.restingHr)
+        assertEquals(null, one.restingHrAvg)
+        assertEquals(emptyList<String>(), one.alerts())
+        // Trois autres jours : la moyenne existe, l'écart de 6 bpm est signalé.
+        val three = ReadinessParser.parse(withHr("2026-10-14: 56 bpm", "2026-10-13: 50 bpm", "2026-10-12: 50 bpm", "2026-10-11: 50 bpm"), today)
+        assertEquals(50.0, three.restingHrAvg!!, 0.0)
+        assertTrue(three.alerts().toString(), three.alerts().single().startsWith("FC repos élevée (56 bpm, +6"))
+    }
 }

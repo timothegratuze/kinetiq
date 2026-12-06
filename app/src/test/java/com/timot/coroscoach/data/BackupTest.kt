@@ -99,14 +99,16 @@ class BackupTest {
         val conv = source.conversations().insert(ConversationEntity(title = "Allègement"))
         source.messages().insert(MessageEntity(conversationId = conv, role = Role.USER, content = "Allège demain"))
         source.actions().insert(PendingActionEntity(conversationId = conv, toolCallId = "c1", toolName = "updateScheduledWorkout", argumentsJson = "{}", title = "Footing"))
-        settings.update { it.copy(llmBaseUrl = "https://local.example/", allowTokenPlan = false) }
+        settings.update { it.copy(llmBaseUrl = "https://local.example/", allowTokenPlan = false, aiConsent = false, autoAi = false) }
         val exported = BackupManager(source, settings).export(includeConversations = true)
-        // Fichier reçu d'ailleurs : autre serveur IA, Token Plan activé, autre heure de check-in.
+        // Fichier reçu d'ailleurs : autre serveur IA, Token Plan activé, accord d'envoi des données coché, autre heure de check-in.
         val root = Json.parseToJsonElement(exported).jsonObject
         val patchedSettings = JsonObject(
             root["settings"]!!.jsonObject + mapOf(
                 "llmBaseUrl" to JsonPrimitive("https://autre.example/"),
                 "allowTokenPlan" to JsonPrimitive(true),
+                "aiConsent" to JsonPrimitive(true),
+                "autoAi" to JsonPrimitive(true),
                 "checkInHour" to JsonPrimitive(6),
             ),
         )
@@ -118,6 +120,9 @@ class BackupTest {
         val s = settings.current()
         assertEquals("https://local.example/", s.llmBaseUrl)
         assertFalse(s.allowTokenPlan)
+        // Un fichier importé ne vaut pas accord : le coach reste muet tant que l'athlète n'a pas accepté sur ce téléphone.
+        assertFalse(s.aiConsent)
+        assertFalse(s.autoAi)
         assertEquals(6, s.checkInHour)
         val imported = target.conversations().all().single()
         assertEquals(ActionStatus.REJECTED, target.actions().list(imported.id).single().status)

@@ -25,6 +25,11 @@ object ActionSummary {
         "createTrainingPlan" to "Créer un plan d'entraînement",
         "updateTrainingPlan" to "Modifier un plan d'entraînement",
     )
+    /** Écritures dans l'app soumises à validation ([LocalTools.NEEDS_APPROVAL]). */
+    private val LOCAL_LABELS = mapOf(
+        LocalTools.UPDATE_PROFILE to "Modifier le profil",
+        LocalTools.BUILD_FRAME to "Remplacer la charpente du plan",
+    )
     private val DATE_KEY = Regex("""(?i)(date|day)$""")
     private val ID_KEYS = listOf("idInPlan", "scheduleId", "planId", "workoutId", "programId", "courseId")
     private val NAME_KEYS = listOf("courseName", "planName", "name", "title")
@@ -33,7 +38,7 @@ object ActionSummary {
     private const val MAX_BLOCKS = 8
     private val DAY = DateTimeFormatter.ofPattern("EEEE d MMM yyyy", Locale.FRENCH)
 
-    fun toolLabel(tool: String): String = TOOL_LABELS[tool] ?: tool
+    fun toolLabel(tool: String): String = TOOL_LABELS[tool] ?: LOCAL_LABELS[tool] ?: tool
 
     private fun JsonElement.text(): String? = (this as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 
@@ -87,6 +92,8 @@ object ActionSummary {
      * [title], le titre de la proposition.
      */
     fun lines(tool: String, argumentsJson: String, title: String? = null): List<String> {
+        // Écriture dans l'app : l'avant / après est calculé par l'app et porté par la carte, rien à relire ici.
+        LOCAL_LABELS[tool]?.let { return listOf(it) }
         val root = runCatching { Json.parseToJsonElement(argumentsJson) }.getOrNull() ?: return emptyList()
         val found = linkedMapOf<String, String>()
         val blocks = mutableListOf<JsonArray>()

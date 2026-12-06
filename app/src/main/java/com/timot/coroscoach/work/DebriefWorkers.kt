@@ -37,11 +37,9 @@ import com.timot.coroscoach.agent.RaceLabels
 import com.timot.coroscoach.agent.ChatLabels
 import com.timot.coroscoach.agent.SnapshotSection
 import com.timot.coroscoach.agent.StrengthParser
-import com.timot.coroscoach.data.SecureStore
 import com.timot.coroscoach.data.db.ActivityDebriefEntity
 import com.timot.coroscoach.data.db.DebriefStatus
 import com.timot.coroscoach.data.db.Role
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -84,7 +82,10 @@ class DebriefDecisionWorker(context: Context, params: WorkerParameters) : Corout
         val container = (applicationContext as CoachApp).container
         val labelId = inputData.getString(KEY_LABEL) ?: return log.failed("séance manquante")
         return try {
-            DebriefFlow.decide(applicationContext, container, labelId, inputData.getBoolean(KEY_ANALYZE, false), runAttemptCount)
+            DebriefFlow.decide(
+                applicationContext, container, labelId, inputData.getBoolean(KEY_ANALYZE, false), runAttemptCount,
+                asked = inputData.getBoolean(KEY_ASKED, false),
+            )
             log.ok(container.db.debriefs().get(labelId)?.let { "${it.title} : ${it.status}" })
         } catch (e: Exception) {
             log.error(e, runAttemptCount)
@@ -96,6 +97,9 @@ class DebriefDecisionWorker(context: Context, params: WorkerParameters) : Corout
     companion object {
         const val KEY_LABEL = "label_id"
         const val KEY_ANALYZE = "analyze"
+
+        /** Analyse demandée par l'athlète (bouton « Analyse IA »), et non décidée par un réglage. */
+        const val KEY_ASKED = "asked"
     }
 }
 
@@ -136,7 +140,9 @@ object DebriefFlow {
     /** RPE rapide : on demande ensuite si l'athlète veut l'analyse IA (sauf réglage « toujours analyser »). */
     suspend fun recordRpe(context: Context, container: AppContainer, debrief: ActivityDebriefEntity, rpe: Int) {
         val withRpe = debrief.copy(rpe = rpe)
-        if (container.settings.current().debriefAll) {
+        // « Toujours analyser » est un envoi automatique : sans les analyses automatiques (« Données envoyées »),
+        // l'athlète garde le choix, et son tap sur « Analyse IA » vaut demande.
+        if (container.settings.current().debriefAll && container.aiAllowed(background = true)) {
             container.db.debriefs().upsert(withRpe)
             Notifier.showAnalysisStarted(context, withRpe)
             enqueueDecision(context, debrief.labelId, analyze = true)
@@ -150,16 +156,23 @@ object DebriefFlow {
     suspend fun choose(context: Context, container: AppContainer, debrief: ActivityDebriefEntity, analyze: Boolean) {
         if (analyze) {
             Notifier.showAnalysisStarted(context, debrief)
-            enqueueDecision(context, debrief.labelId, analyze = true)
+            enqueueDecision(context, debrief.labelId, analyze = true, asked = true)
         } else {
             if (debrief.status != DebriefStatus.COACH) container.db.debriefs().upsert(debrief.copy(status = DebriefStatus.LOCAL))
             Notifier.showDebriefLocal(context, debrief, debrief.rpe, missingKey = false)
         }
     }
 
-    fun enqueueDecision(context: Context, labelId: String, analyze: Boolean) {
+    /** [asked] : analyse demandée par l'athlète lui-même (bouton), pas par le réglage « toujours analyser ». */
+    fun enqueueDecision(context: Context, labelId: String, analyze: Boolean, asked: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<DebriefDecisionWorker>()
-            .setInputData(workDataOf(DebriefDecisionWorker.KEY_LABEL to labelId, DebriefDecisionWorker.KEY_ANALYZE to analyze))
+            .setInputData(
+                workDataOf(
+                    DebriefDecisionWorker.KEY_LABEL to labelId,
+                    DebriefDecisionWorker.KEY_ANALYZE to analyze,
+                    DebriefDecisionWorker.KEY_ASKED to asked,
+                ),
+            )
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             // Coach indisponible (quota, réseau) : nouvel essai 5 puis 10 min plus tard.
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES)
@@ -283,7 +296,15 @@ object DebriefFlow {
      * Débrief du coach seulement si l'athlète l'a demandé ([analyze]) ; sinon séance enregistrée seule.
      * Déjà confié au coach → rien (pas de seconde analyse).
      */
-    suspend fun decide(context: Context, container: AppContainer, labelId: String, analyze: Boolean, attempt: Int = 0) {
+    suspend fun decide(
+        context: Context,
+        container: AppContainer,
+        labelId: String,
+        analyze: Boolean,
+        attempt: Int = 0,
+        /** Analyse demandée par l'athlète (bouton « Analyse IA ») : la clé et l'accord d'envoi suffisent. */
+        asked: Boolean = false,
+    ) {
         var debrief = container.db.debriefs().get(labelId) ?: return
         val rpe = debrief.rpe
         if (debrief.status == DebriefStatus.COACH) {
@@ -293,10 +314,13 @@ object DebriefFlow {
             val status = if (rpe != null) DebriefStatus.CHOICE else DebriefStatus.AWAITING
             debrief = debrief.copy(status = status, conversationId = null).also { container.db.debriefs().upsert(it) }
         }
-        val hasKey = container.secure.has(SecureStore.LLM_API_KEY).first()
-        if (!analyze || !hasKey) {
+        // Analyse décidée par un réglage : clé, accord d'envoi et analyses automatiques (« Données envoyées ») ;
+        // demandée par l'athlète : la clé et l'accord suffisent.
+        val allowed = container.aiAllowed(background = !asked)
+        if (!analyze || !allowed) {
             container.db.debriefs().upsert(debrief.copy(status = DebriefStatus.LOCAL))
-            Notifier.showDebriefLocal(context, debrief, rpe, missingKey = analyze && !hasKey)
+            // Rappel de configuration seulement s'il manque la clé ou l'accord ; analyses automatiques coupées = choix.
+            Notifier.showDebriefLocal(context, debrief, rpe, missingKey = analyze && !container.aiAllowed(background = false))
             return
         }
         if (attempt >= BackgroundTurn.MAX_ATTEMPTS) {
@@ -326,7 +350,8 @@ object DebriefFlow {
      * Analyse déjà confiée au coach (notification touchée juste avant) : sa discussion est renvoyée.
      */
     suspend fun analyzeNow(context: Context, container: AppContainer, debrief: ActivityDebriefEntity): Long? {
-        if (!container.secure.has(SecureStore.LLM_API_KEY).first()) {
+        // Demandée par l'athlète : la clé et l'accord d'envoi suffisent.
+        if (!container.aiAllowed(background = false)) {
             if (debrief.status != DebriefStatus.COACH) container.db.debriefs().upsert(debrief.copy(status = DebriefStatus.LOCAL))
             Notifier.showDebriefLocal(context, debrief, debrief.rpe, missingKey = true)
             return null

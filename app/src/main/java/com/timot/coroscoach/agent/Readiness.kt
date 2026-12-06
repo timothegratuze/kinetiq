@@ -65,6 +65,9 @@ object ReadinessParser {
     /** Sections de la nuit et de la récup : toutes indisponibles = COROS en panne, pas une nuit absente. */
     private val NIGHT_SECTIONS = listOf(SnapshotSection.SLEEP, SnapshotSection.HRV, SnapshotSection.RECOVERY)
 
+    /** Jours de référence (hors aujourd'hui) en dessous desquels une moyenne de FC ne sert pas de base de comparaison. */
+    private const val MIN_BASELINE_DAYS = 3
+
     /** Cause de la panne si COROS n'a fourni aucune des sections de la nuit (toutes en erreur), sinon null. */
     fun corosFailure(sections: Map<SnapshotSection, String>): String? {
         val night = NIGHT_SECTIONS.mapNotNull { sections[it] }
@@ -94,10 +97,11 @@ object ReadinessParser {
             sleepMinutes = todayMetrics?.sleepMinutes,
             sleepScore = todayMetrics?.sleepScore,
             restingHr = todayMetrics?.restingHr,
-            restingHrAvg = otherRestingHr.takeIf { it.isNotEmpty() }?.average(),
+            // Moyenne de référence : au moins 3 autres jours, une seule mesure ne fait pas une base de comparaison.
+            restingHrAvg = otherRestingHr.takeIf { it.size >= MIN_BASELINE_DAYS }?.average(),
             todayWorkouts = workouts,
             sleepHr = todayMetrics?.sleepHrAvg,
-            sleepHrAvg = otherSleepHr.takeIf { it.size >= 3 }?.average(),
+            sleepHrAvg = otherSleepHr.takeIf { it.size >= MIN_BASELINE_DAYS }?.average(),
         )
     }
 }

@@ -76,6 +76,8 @@ fun ConversationsScreen(
     pull: QuickPull,
     openChat: (Long) -> Unit,
     openSettings: () -> Unit,
+    /** Écran « Données envoyées » (accord d'envoi au fournisseur d'IA). */
+    openData: () -> Unit = {},
     openJournal: () -> Unit,
     openDebrief: (String) -> Unit,
     openStrength: (String) -> Unit = {},
@@ -140,10 +142,14 @@ fun ConversationsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (!hasKey || auth != CorosAuthState.Connected) {
+            // Sans accord d'envoi des données, le coach ne répond pas : dernière étape de la configuration.
+            val consentMissing = settings?.aiConsent == false
+            if (!hasKey || auth != CorosAuthState.Connected || consentMissing) {
+                // Il ne manque que l'accord : la carte ouvre directement « Données envoyées ».
+                val configure = if (hasKey && auth == CorosAuthState.Connected) openData else openSettings
                 item {
                     Card(
-                        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Ouvrir les réglages", onClick = openSettings),
+                        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Ouvrir les réglages", onClick = configure),
                         // Carte neutre : l'alerte tient dans l'icône, pas dans un aplat rouge.
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                         shape = KShapes.card,
@@ -152,15 +158,18 @@ fun ConversationsScreen(
                             Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                             Column {
                                 Text("Configuration incomplète", style = MaterialTheme.typography.titleSmall)
+                                val steps = buildList {
+                                    if (auth != CorosAuthState.Connected) add("connecte COROS")
+                                    if (!hasKey) add("ajoute ta clé API Gemini")
+                                    if (consentMissing) add("accepte l'envoi de tes données au coach")
+                                }
                                 Text(
-                                    buildList {
-                                        if (auth != CorosAuthState.Connected) add("connecte COROS")
-                                        if (!hasKey) add("ajoute ta clé API Gemini")
-                                    }.joinToString(" et ").replaceFirstChar { it.uppercase() } + " dans les Réglages.",
+                                    (steps.dropLast(1).joinToString(", ") + (if (steps.size > 1) " et " else "") + steps.last())
+                                        .replaceFirstChar { it.uppercase() } + " dans les Réglages.",
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 // Action visible : la carte entière ouvre aussi les Réglages.
-                                TextButton(onClick = openSettings, modifier = Modifier.heightIn(min = Space.touch)) { Text("Configurer") }
+                                TextButton(onClick = configure, modifier = Modifier.heightIn(min = Space.touch)) { Text("Configurer") }
                             }
                         }
                     }
@@ -255,10 +264,15 @@ fun ConversationsScreen(
         // Parler au coach : toujours sous le pouce, ancré au-dessus des onglets (et du clavier) où que soit la liste.
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
             AskCoachField { question ->
-                scope.launch {
-                    val id = container.runner.newConversation(AgentMode.CHAT)
-                    container.runner.send(id, question)
-                    openChat(id)
+                // Sans accord d'envoi des données, la question ne partirait pas : l'écran de l'accord d'abord.
+                if (settings?.aiConsent == false) {
+                    openData()
+                } else {
+                    scope.launch {
+                        val id = container.runner.newConversation(AgentMode.CHAT)
+                        container.runner.send(id, question)
+                        openChat(id)
+                    }
                 }
             }
         }

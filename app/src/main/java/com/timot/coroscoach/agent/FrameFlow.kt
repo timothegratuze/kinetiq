@@ -88,6 +88,26 @@ object FrameFlow {
         sourceRaceId: Long? = null,
         recoveryUntil: LocalDate? = null,
     ): Pair<PlanFrameEntity, List<FrameWeekEntity>> {
+        val (entity, weeks) = plan(db, race, runDays, today, status, sourceRaceId, recoveryUntil)
+        return db.withTransaction {
+            if (status == FrameStatus.ACTIVE) db.frames().archiveCurrent() else db.frames().archiveDrafts()
+            val id = db.frames().insert(entity)
+            val stored = weeks.map { it.copy(frameId = id) }
+            db.frames().insertWeeks(stored)
+            entity.copy(id = id) to stored
+        }
+    }
+
+    /** Charpente calculée comme par [create], sans rien écrire (aperçu d'une proposition à valider) : identifiants à 0. */
+    suspend fun plan(
+        db: CoachDatabase,
+        race: RaceEntity?,
+        runDays: Int?,
+        today: LocalDate,
+        status: String = FrameStatus.ACTIVE,
+        sourceRaceId: Long? = null,
+        recoveryUntil: LocalDate? = null,
+    ): Pair<PlanFrameEntity, List<FrameWeekEntity>> {
         val f = facts(db, today)
         val frame = FramePlanner.build(
             FramePlanner.Inputs(
@@ -118,25 +138,20 @@ object FrameFlow {
             notes = notes.joinToString("\n"),
             sourceRaceId = sourceRaceId,
         )
-        return db.withTransaction {
-            if (status == FrameStatus.ACTIVE) db.frames().archiveCurrent() else db.frames().archiveDrafts()
-            val id = db.frames().insert(entity)
-            val weeks = frame.weeks.map { w ->
-                FrameWeekEntity(
-                    frameId = id,
-                    weekStart = w.start.toString(),
-                    phase = w.phase.name,
-                    deload = w.deload,
-                    targetKm = w.targetKm,
-                    longRunMaxMin = w.longRunMaxMin,
-                    keys = w.keys.joinToString(",") { it.name },
-                    why = w.why,
-                    raceNote = w.raceNote,
-                )
-            }
-            db.frames().insertWeeks(weeks)
-            entity.copy(id = id) to weeks
+        val weeks = frame.weeks.map { w ->
+            FrameWeekEntity(
+                frameId = 0,
+                weekStart = w.start.toString(),
+                phase = w.phase.name,
+                deload = w.deload,
+                targetKm = w.targetKm,
+                longRunMaxMin = w.longRunMaxMin,
+                keys = w.keys.joinToString(",") { it.name },
+                why = w.why,
+                raceNote = w.raceNote,
+            )
         }
+        return entity to weeks
     }
 
     /**

@@ -102,7 +102,7 @@ object SundayFlow {
         if (!container.settings.current().weeklyEnabled) return null
         val (_, week) = week(container.db, start) ?: return null
         if (week.reviewConversationId != null) return null
-        if (!container.isReady()) return "bilan hebdo : clé API ou COROS manquant"
+        if (!container.isReady(background = true)) return "bilan hebdo : clé API, accord « Données envoyées » ou COROS manquant"
         val id = container.runner.newConversation(AgentMode.WEEKLY, Prompts.WEEKLY_TRIGGER, hiddenTrigger = true)
         container.runner.run(id)
         if (container.runner.visibleReply(id) == null) {
@@ -176,6 +176,8 @@ object SundayFlow {
         val start = targetStart(day)
         val (_, week) = week(container.db, start) ?: return null
         if (week.briefSentAt != null) return null
+        // Envoi sans relecture : seulement si les analyses automatiques ont été activées (« Données envoyées »).
+        if (!container.aiAllowed(background = true)) return "semaine du ${start.format(SHORT)} non envoyée : analyses automatiques désactivées"
         // Passage en premier plan refusé (Android 12+, appli en arrière-plan) : l'envoi part quand même.
         runCatchingCancellable { beforeLlm() }
         if (week.briefPreparedAt == null) prepare(context, container, day, notify = false)

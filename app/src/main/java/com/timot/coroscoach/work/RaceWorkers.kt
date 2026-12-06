@@ -17,7 +17,6 @@ import com.timot.coroscoach.agent.RaceLabels
 import com.timot.coroscoach.agent.RacePacing
 import com.timot.coroscoach.agent.SnapshotSection
 import com.timot.coroscoach.agent.Taper
-import com.timot.coroscoach.data.SecureStore
 import com.timot.coroscoach.data.TechLog
 import com.timot.coroscoach.data.db.CoachDatabase
 import com.timot.coroscoach.data.db.RaceEntity
@@ -25,7 +24,6 @@ import com.timot.coroscoach.data.db.RacePriority
 import com.timot.coroscoach.data.db.Role
 import com.timot.coroscoach.agent.ScheduleParser
 import com.timot.coroscoach.data.runCatchingCancellable
-import kotlinx.coroutines.flow.first
 import com.timot.coroscoach.weather.WeatherPlace
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
@@ -82,7 +80,8 @@ object RaceFlow {
     suspend fun briefDueRaces(context: Context, container: AppContainer, beforeLlm: suspend () -> Unit = {}): Int {
         val due = dueBriefs(container)
         if (due.isEmpty()) return 0
-        val hasKey = container.secure.has(SecureStore.LLM_API_KEY).first()
+        // Briefing en tâche de fond : clé, accord d'envoi et analyses automatiques ; sinon un simple rappel.
+        val hasKey = container.aiAllowed(background = true)
         var failed = 0
         var foreground = false
         for (race in due) {
@@ -156,7 +155,7 @@ object RaceFlow {
      * Renvoie le nombre de bilans envoyés et en échec.
      */
     suspend fun reviewDueBlocks(context: Context, container: AppContainer, beforeLlm: suspend () -> Unit = {}): Pair<Int, Int> {
-        if (!container.secure.has(SecureStore.LLM_API_KEY).first()) return 0 to 0
+        if (!container.aiAllowed(background = true)) return 0 to 0
         return reviewBlocks(
             container.db,
             container.runner,

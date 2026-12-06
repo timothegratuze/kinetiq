@@ -29,4 +29,14 @@ class WriteOutcomeTest {
         assertFalse(CorosMcpClient.notApplied(IOException("unexpected end of stream")))
         assertFalse(CorosMcpClient.notApplied(StreamableHttpError(502, "Bad Gateway")))
     }
+
+    @Test
+    fun `pause avant le nouvel essai d'une lecture, plus longue quand COROS est surcharge`() {
+        repeat(20) {
+            assertTrue(CorosMcpClient.defaultRetryDelayMs(IOException("coupure")) in 250L until 750L)
+            assertTrue(CorosMcpClient.defaultRetryDelayMs(IllegalStateException("wrap", StreamableHttpError(429, "Too Many Requests"))) in 1_000L until 2_000L)
+            assertTrue(CorosMcpClient.defaultRetryDelayMs(StreamableHttpError(503, "Service Unavailable")) in 1_000L until 2_000L)
+            assertTrue(CorosMcpClient.defaultRetryDelayMs(StreamableHttpError(400, "Bad Request")) in 250L until 750L)
+        }
+    }
 }
