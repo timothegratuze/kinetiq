@@ -92,6 +92,8 @@ class CoachAgent(
     private val deepActivity: suspend (conversationId: Long, active: Boolean) -> Unit = { _, _ -> },
     /** Indisponibilités de l'agenda du téléphone (null si l'option est coupée). */
     private val agenda: suspend () -> String? = { null },
+    /** Température relevée des sorties à évaluer par [HrAnomaly] (clé : labelId) ; absente si inconnue. */
+    private val runTemperatures: suspend (List<ActivityLogEntity>) -> Map<String, Double> = { emptyMap() },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -363,13 +365,17 @@ class CoachAgent(
             val byId = recentDetails.associateBy { it.labelId }
             // Natation : SWOLF de référence et distance sans pause, calculés par l'app (pas d'analyse des tours).
             val swims = runCatchingCancellable { db.swim().since(today.minusDays(6).toString()) }.getOrDefault(emptyList()).associateBy { it.labelId }
-            activities.filter { it.date >= today.minusDays(6).toString() }.sortedByDescending { it.date }.mapNotNull { a ->
+            val recent = activities.filter { it.date >= today.minusDays(6).toString() }.sortedByDescending { it.date }
+            val temperatures = runCatchingCancellable { runTemperatures(recent) }.getOrDefault(emptyMap())
+            recent.mapNotNull { a ->
                 val swim = swims[a.labelId]?.let { "\n  Natation : " + SwimStats.line(it, a.distanceKm?.times(1000)) }.orEmpty()
                 val d = byId[a.labelId]
                 val race = races.firstOrNull { it.debriefLabelId == a.labelId || (it.date == a.date && !it.dismissed) }
-                val elevPerKm = race?.elevationGainM?.let { e -> a.distanceKm?.takeIf { it > 0 }?.let { e / it } } ?: 0.0
                 val hrLine = runCatchingCancellable {
-                    HrAnomaly.assessActivity(a, activities, d, isRace = race != null, elevPerKm = elevPerKm)
+                    HrAnomaly.assessActivity(
+                        a, activities, d,
+                        isRace = race != null, elevPerKm = HrAnomaly.elevPerKm(race, a), tempC = temperatures[a.labelId],
+                    )
                 }.getOrNull()?.let { "\n  Anomalie FC (modèle personnel) : ${it.summary}" }.orEmpty()
                 val line = d?.let(ActivityDetailParser::describe).orEmpty()
                 val lap = d?.lapSummary?.takeIf { it.isNotBlank() }?.let { "\n  " + it.replace("\n", "\n  ") }.orEmpty()

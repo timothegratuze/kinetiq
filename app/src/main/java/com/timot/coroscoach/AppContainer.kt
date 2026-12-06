@@ -42,6 +42,7 @@ import com.timot.coroscoach.widget.WidgetUpdater
 import com.timot.coroscoach.work.AgendaFlow
 import com.timot.coroscoach.work.SundayFlow
 import com.timot.coroscoach.work.DeepWork
+import com.timot.coroscoach.work.HrAnomalyFlow
 import com.timot.coroscoach.work.RunTracker
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
@@ -157,6 +158,7 @@ class AppContainer(
     val agent = CoachAgent(
         llm, corosTools, db, { settings.current() }, localTools,
         weather = { weatherTool.summary() },
+        runTemperatures = { HrAnomalyFlow.temperatures(this, it) },
         clock = { ZonedDateTime.now(this@AppContainer.clock) },
         // Agenda relu au brief du dimanche (semaine en cours et suivante) ; sans brief, lecture du téléphone comme avant.
         agenda = { SundayFlow.agenda(db, today()) ?: AgendaFlow.summary(context.applicationContext, settings.current()) },

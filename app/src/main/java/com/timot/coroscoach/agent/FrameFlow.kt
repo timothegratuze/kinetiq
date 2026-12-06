@@ -32,8 +32,8 @@ object FrameFlow {
     /** Volume de départ minimal : en dessous, la charpente part de 10 km. */
     const val MIN_BASE_KM = 10.0
 
-    /** Allure d'endurance : milieu de la zone d'endurance de Friel (114 à 129 % du temps au km au seuil). */
-    const val EASY_RATIO = 1.2
+    /** Allure d'endurance : milieu de la zone facile ([PlanRules.EASY_RATIO] à [LegSwitch.EASY_SLOW_RATIO], 122 à 129 % du temps au km au seuil). */
+    const val EASY_RATIO = 1.25
     private const val DEFAULT_EASY_SEC = 360.0
 
     suspend fun facts(db: CoachDatabase, today: LocalDate): Facts {

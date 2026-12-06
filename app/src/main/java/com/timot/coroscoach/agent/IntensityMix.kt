@@ -16,7 +16,7 @@ import kotlin.math.roundToInt
  * Sperlich 2014). Limite : un tour au km qui mêle travail et récupération est classé sur son allure moyenne.
  */
 object IntensityMix {
-    const val EASY_RATIO = 1.22
+    const val EASY_RATIO = PlanRules.EASY_RATIO
     const val HARD_RATIO = 0.99
     const val TARGET_LOW = 75
     const val TARGET_HIGH = 80

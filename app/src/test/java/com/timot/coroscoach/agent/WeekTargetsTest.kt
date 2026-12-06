@@ -82,7 +82,7 @@ class WeekTargetsTest {
         assertEquals(listOf(200, 270), listOf(fast.fastestSec, fast.easyFastestSec))
         val v = PlanRules.check(fast, emptyList(), facts(emptyList()))
         assertTrue(v.any { it.level == PlanRules.Level.HARD && it.text.startsWith("Allure de 3:20/km : plus de 15 % plus rapide que ton seuil (4:10/km)") })
-        assertTrue(v.any { it.level == PlanRules.Level.SOFT && it.text == "Échauffement ou récupération à 4:30/km, plus rapide que l'endurance (dès 4:45/km)." })
+        assertTrue(v.any { it.level == PlanRules.Level.SOFT && it.text == "Échauffement ou récupération à 4:30/km, plus rapide que l'endurance (dès 5:05/km)." })
         val strides = proposed("""{"intervalGroup":true,"repeats":6,"sets":[{"sectionType":2,"targetType":2,"targetValue":20,"intensityType":2,"intensityValueStart":180,"intensityValueEnd":190}]}""")
         assertEquals(null, strides.fastestSec)
     }

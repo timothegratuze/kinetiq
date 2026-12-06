@@ -71,7 +71,7 @@ class LegSwitchTest {
     }
 
     @Test
-    fun `footing de remplacement - meme duree, endurance de Friel, jamais une seance cle`() {
+    fun `footing de remplacement - meme duree, zone facile, jamais une seance cle`() {
         val c = LegSwitch.conflict(listOf(vma), thursday, loaded, emptyList())!!
         val easy = LegSwitch.easyRun(c, null, thresholdSec = 250)!!
         assertEquals("Footing 50 min", easy.title)
@@ -80,7 +80,8 @@ class LegSwitchTest {
         val course = easy.args["course"]!!.jsonObject
         val section = course["sections"]!!.jsonArray.single().jsonObject
         assertEquals(3000, section["targetValue"]!!.jsonPrimitive.int)
-        assertEquals(285, section["intensityValueStart"]!!.jsonPrimitive.int)
+        // Seuil 250 s/km : zone facile de 122 % (305) à 129 % (323).
+        assertEquals(305, section["intensityValueStart"]!!.jsonPrimitive.int)
         assertEquals(323, section["intensityValueEnd"]!!.jsonPrimitive.int)
         assertFalse(KeySession.matches(easy.title, null, runOrBike = true))
         val parsed = PlanRules.parse(easy.tool, easy.args, null)!!

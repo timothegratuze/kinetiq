@@ -25,7 +25,7 @@ object LegSwitch {
     /** Jours suivants examinés pour déplacer ou échanger la séance (choix à valider). */
     const val WINDOW_DAYS = 3L
 
-    /** Haut de la zone d'endurance de Friel : 129 % du temps au km au seuil (le bas est [PlanRules.EASY_RATIO]). */
+    /** Haut de la zone facile : 129 % du temps au km au seuil, haut de l'endurance de Friel (le bas est [PlanRules.EASY_RATIO]). */
     const val EASY_SLOW_RATIO = 1.29
 
     private val COROS_DATE = DateTimeFormatter.BASIC_ISO_DATE
@@ -108,7 +108,7 @@ object LegSwitch {
 
     /**
      * Footing en endurance de même durée à la place de la séance clé : une section au temps, allure de
-     * [PlanRules.EASY_RATIO] (114 %) à [EASY_SLOW_RATIO] (129 %) du temps au km au seuil (zone 2 de Friel) quand le
+     * [PlanRules.EASY_RATIO] (122 %) à [EASY_SLOW_RATIO] (129 %) du temps au km au seuil (zone facile) quand le
      * seuil est connu, sans cible sinon. Null si la durée est inconnue.
      */
     fun easyRun(conflict: Conflict, session: SwapPlanner.Session?, thresholdSec: Int?): Write? {

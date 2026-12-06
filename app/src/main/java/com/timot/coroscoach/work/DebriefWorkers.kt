@@ -360,8 +360,7 @@ object DebriefFlow {
             val debriefDate = LocalDate.parse(debrief.date)
             val recentActs = container.db.metrics().activitiesBetween(debriefDate.minusDays(30).toString(), debrief.date)
             val activity = recentActs.firstOrNull { it.labelId == labelId } ?: container.db.metrics().activity(labelId) ?: return@runCatchingCancellable null
-            val elevPerKm = race?.elevationGainM?.let { e -> activity.distanceKm?.takeIf { it > 0 }?.let { e / it } } ?: 0.0
-            HrAnomaly.assessActivity(activity, recentActs, detail, isRace = race != null, elevPerKm = elevPerKm)?.summary
+            HrAnomalyFlow.assess(container, activity, recentActs, detail, race)?.summary
         }.getOrNull()
         val trigger = buildString {
             appendLine("[Débrief automatique] Séance réalisée :")

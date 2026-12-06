@@ -113,8 +113,12 @@ object PlanRules {
 
     /** Allure plus rapide que 85 % du temps au km au seuil sur une vraie fraction : invraisemblable. */
     const val FASTEST_RATIO = 0.85
-    /** Bas de la zone d'endurance de Friel (114 % du temps au km au seuil). */
-    const val EASY_RATIO = 1.14
+    /**
+     * Bas de la zone facile : 122 % du temps au km au seuil, au-dessus du bas de l'endurance de Friel (114 %) pour
+     * caler le facile sur ~70 % de la FC max. Repère commun au classement de l'intensité ([IntensityMix]), au footing
+     * de remplacement ([LegSwitch]) et à l'alerte du plan ; [FrameFlow.EASY_RATIO] en est le milieu de zone.
+     */
+    const val EASY_RATIO = 1.22
 
     const val MAX_DAYS_AHEAD = 90L
     const val LONG_RUN_RISE = 1.10

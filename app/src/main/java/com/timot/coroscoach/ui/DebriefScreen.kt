@@ -56,6 +56,7 @@ import com.timot.coroscoach.data.db.DebriefStatus
 import com.timot.coroscoach.data.runCatchingCancellable
 import com.timot.coroscoach.ui.theme.KColors
 import com.timot.coroscoach.work.DebriefFlow
+import com.timot.coroscoach.work.HrAnomalyFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -115,8 +116,7 @@ fun DebriefScreen(
                 val activity = container.db.metrics().activity(labelId) ?: return@runCatchingCancellable null
                 val actDate = LocalDate.parse(activity.date)
                 val history = container.db.metrics().activitiesBetween(actDate.minusDays(30).toString(), activity.date)
-                val elevPerKm = race?.elevationGainM?.let { e -> activity.distanceKm?.takeIf { it > 0 }?.let { e / it } } ?: 0.0
-                HrAnomaly.assessActivity(activity, history, detail, isRace = race != null, elevPerKm = elevPerKm)
+                HrAnomalyFlow.assess(container, activity, history, detail, race)
             }.getOrNull()
         }
     }
