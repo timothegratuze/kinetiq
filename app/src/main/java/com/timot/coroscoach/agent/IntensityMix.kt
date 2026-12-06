@@ -9,13 +9,14 @@ import kotlin.math.roundToInt
 /**
  * Répartition de l'intensité des courses à pied (sans IA), d'après les tours gardés et l'allure au seuil COROS du
  * moment. Zones d'allure de Friel (temps au km rapporté à celui du seuil, comme les allures du profil) regroupées en
- * trois zones (modèle de Seiler) : facile = récupération et endurance (114 % et plus), modéré = tempo et seuil
- * (99 à 113 %), dur = plus vite que le seuil (VMA). Allure corrigée du dénivelé quand COROS la donne.
+ * trois zones (modèle de Seiler) : facile = récupération et endurance (122 % et plus, seuil relevé pour
+ * aligner la zone facile avec ~70 % FCmax et ne pas compter les footings en Z3 comme faciles), modéré = tempo et seuil
+ * (99 à 121 %), dur = plus vite que le seuil (VMA). Allure corrigée du dénivelé quand COROS la donne.
  * Repère : 75 à 80 % du temps en facile chez les coureurs d'endurance entraînés (Seiler 2010 ; Stöggl et
  * Sperlich 2014). Limite : un tour au km qui mêle travail et récupération est classé sur son allure moyenne.
  */
 object IntensityMix {
-    const val EASY_RATIO = 1.14
+    const val EASY_RATIO = 1.22
     const val HARD_RATIO = 0.99
     const val TARGET_LOW = 75
     const val TARGET_HIGH = 80

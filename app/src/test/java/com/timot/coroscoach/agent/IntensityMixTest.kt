@@ -14,17 +14,18 @@ class IntensityMixTest {
 
     @Test
     fun `tours classes selon l'allure au seuil`() {
-        // Seuil 4:20 (260 s/km) : facile à partir de 4:56, dur plus vite que 4:17.
+        // Seuil 4:20 (260 s/km) : facile à partir de 5:17 (122 %), dur plus vite que 4:17.
         val laps = listOf(
-            lap(2000.0, 600.0), // 5:00 : facile
+            lap(2000.0, 640.0), // 5:20 : facile
             lap(2000.0, 560.0), // 4:40 : tempo, modéré
+            lap(1000.0, 300.0), // 5:00 : modéré (Z3, sous 122 %)
             lap(1000.0, 250.0), // 4:10 : dur
             lap(1000.0, 250.0),
             lap(10.0, 90.0), // récupération à l'arrêt : ignorée
-            lap(1000.0, 280.0, adjusted = 300.0), // côte : 4:40 brut, 5:00 corrigé, facile
+            lap(1000.0, 280.0, adjusted = 320.0), // côte : 4:40 brut, 5:20 corrigé, facile
         )
         val mix = IntensityMix.of(laps, 260)
-        assertEquals(listOf(880.0, 560.0, 500.0), listOf(mix.easySec, mix.moderateSec, mix.hardSec))
+        assertEquals(listOf(920.0, 860.0, 500.0), listOf(mix.easySec, mix.moderateSec, mix.hardSec))
         assertEquals(1, mix.runs)
         assertEquals(100, mix.easyPct + mix.moderatePct + mix.hardPct)
     }
@@ -51,8 +52,8 @@ class IntensityMixTest {
             ActivityLogEntity("b1", "2026-10-14", "Road Bike", "Vélo", 5400),
             ActivityLogEntity("r3", "2026-10-06", "Outdoor Run", "EF", 3000),
         )
-        val easy = LapAnalysis.encode(List(10) { lap(1000.0, 300.0) })
-        val hard = LapAnalysis.encode(List(4) { lap(1000.0, 300.0) } + List(5) { lap(1000.0, 240.0) })
+        val easy = LapAnalysis.encode(List(10) { lap(1000.0, 320.0) })
+        val hard = LapAnalysis.encode(List(4) { lap(1000.0, 320.0) } + List(5) { lap(1000.0, 240.0) })
         val details = listOf(
             ActivityDetailEntity("r1", "2026-10-13", laps = easy),
             ActivityDetailEntity("r2", "2026-10-15", laps = hard),
@@ -65,9 +66,9 @@ class IntensityMixTest {
         assertEquals(0.0, weekly[0].second.totalSec, 0.0)
         val week = weekly[1].second
         assertEquals(2, week.runs)
-        assertEquals(4200.0 to 1200.0, week.easySec to week.hardSec)
+        assertEquals(4480.0 to 1200.0, week.easySec to week.hardSec)
         assertEquals(1, IntensityMix.missing(activities, details, "2026-10-05", today.toString()))
-        assertTrue(IntensityMix.verdict(week), IntensityMix.verdict(week).startsWith("78 % du temps en facile, 0 % en modéré, 22 % en dur : dans le repère"))
+        assertTrue(IntensityMix.verdict(week), IntensityMix.verdict(week).startsWith("79 % du temps en facile, 0 % en modéré, 21 % en dur : dans le repère"))
     }
 
     @Test

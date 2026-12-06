@@ -20,8 +20,8 @@ object HeatPace {
     /** Correction donnée à partir de ce seuil. */
     const val SHOWN_PCT = 1.0
 
-    /** Correction qui suffit à signaler une séance clé la veille. */
-    const val ISSUE_PCT = 2.0
+    /** Correction qui suffit à signaler une séance clé la veille (ralentissement constaté dès sumF ≥ 140 °F). */
+    const val ISSUE_PCT = 3.0
 
     /** Au-delà, la table déconseille l'effort intense. */
     const val MAX_SUM_F = 180.0

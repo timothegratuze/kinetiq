@@ -50,12 +50,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timot.coroscoach.agent.DebriefAdvice
 import com.timot.coroscoach.AppContainer
+import com.timot.coroscoach.agent.HrAnomaly
 import com.timot.coroscoach.agent.RaceResults
 import com.timot.coroscoach.data.db.DebriefStatus
 import com.timot.coroscoach.data.runCatchingCancellable
+import com.timot.coroscoach.ui.theme.KColors
 import com.timot.coroscoach.work.DebriefFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -103,6 +106,19 @@ fun DebriefScreen(
         value = container.db.details().get(labelId) ?: runCatchingCancellable {
             container.db.metrics().activity(labelId)?.let { container.details.fetch(it) }
         }.getOrNull()
+    }
+    val hrAssessment by produceState<HrAnomaly.Assessment?>(null, labelId, detail, race) {
+        value = if (!HrAnomaly.isAvailable) {
+            null
+        } else {
+            runCatchingCancellable {
+                val activity = container.db.metrics().activity(labelId) ?: return@runCatchingCancellable null
+                val actDate = LocalDate.parse(activity.date)
+                val history = container.db.metrics().activitiesBetween(actDate.minusDays(30).toString(), activity.date)
+                val elevPerKm = race?.elevationGainM?.let { e -> activity.distanceKm?.takeIf { it > 0 }?.let { e / it } } ?: 0.0
+                HrAnomaly.assessActivity(activity, history, detail, isRace = race != null, elevPerKm = elevPerKm)
+            }.getOrNull()
+        }
     }
     // Saisie gardée à la rotation et au retour de l'arrière-plan ; chargée une seule fois depuis la base.
     var goalMet by rememberSaveable { mutableStateOf<String?>(null) }
@@ -324,6 +340,19 @@ fun DebriefScreen(
             )
             DebriefAdvice.hint(d.keySession, rpe, pain)?.takeIf { d.status != DebriefStatus.COACH }?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+
+            hrAssessment?.let { assessment ->
+                val statusColor = when (assessment.verdict) {
+                    HrAnomaly.Verdict.PEAK_FORM -> KColors.Optimal
+                    HrAnomaly.Verdict.NORMAL -> KColors.Fair
+                    HrAnomaly.Verdict.ELEVATED -> KColors.Attention
+                    HrAnomaly.Verdict.OVERREACHING -> KColors.Alert
+                }
+                SectionCard {
+                    BlockLabel("Modèle FC personnel", color = statusColor)
+                    Text(assessment.summary, style = MaterialTheme.typography.bodySmall)
+                }
             }
 
             detail?.let { info ->

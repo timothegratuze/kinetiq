@@ -63,8 +63,9 @@ object MuscleFreshness {
     const val RPE_HEAVY = 9.0
 
     /**
-     * Muscu prévue lue par son nom : jours de charge supposés sur les quadriceps et les ischios / fessiers. Choix à
-     * valider : le contenu (séries, charge, RPE) n'est pas connu avant la séance ; 2 jours, comme une séance lourde.
+     * Muscu prévue lue par son nom : jours de charge supposés sur les quadriceps et les ischios / fessiers.
+     * Fenêtre de 2 jours : `date.plusDays(2)` bloque J+1 (`0-24 h` après jambes) et libère J+2 (`24-48 h`),
+     * tandis que `UPPER` reste sans impact.
      */
     const val PLANNED_DAYS = 2
 

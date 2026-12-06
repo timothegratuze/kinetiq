@@ -30,6 +30,7 @@ import com.timot.coroscoach.agent.RaceResults
 import com.timot.coroscoach.data.db.RaceEntity
 import com.timot.coroscoach.agent.AgentMode
 import com.timot.coroscoach.agent.DateWindow
+import com.timot.coroscoach.agent.HrAnomaly
 import com.timot.coroscoach.agent.KeySession
 import com.timot.coroscoach.agent.RaceDetector
 import com.timot.coroscoach.agent.RaceLabels
@@ -354,16 +355,25 @@ object DebriefFlow {
         val race = container.db.races().on(debrief.date)?.takeIf { it.debriefLabelId == null || it.debriefLabelId == labelId }
         race?.takeIf { it.debriefLabelId == null }?.let { container.db.races().update(it.copy(debriefLabelId = labelId)) }
         val brief = race?.let { RaceFlow.briefExcerpt(container, it) }
+        val detail = container.db.details().get(debrief.labelId)
+        val hrAnomalyLine = if (!HrAnomaly.isAvailable) null else runCatchingCancellable {
+            val debriefDate = LocalDate.parse(debrief.date)
+            val recentActs = container.db.metrics().activitiesBetween(debriefDate.minusDays(30).toString(), debrief.date)
+            val activity = recentActs.firstOrNull { it.labelId == labelId } ?: container.db.metrics().activity(labelId) ?: return@runCatchingCancellable null
+            val elevPerKm = race?.elevationGainM?.let { e -> activity.distanceKm?.takeIf { it > 0 }?.let { e / it } } ?: 0.0
+            HrAnomaly.assessActivity(activity, recentActs, detail, isRace = race != null, elevPerKm = elevPerKm)?.summary
+        }.getOrNull()
         val trigger = buildString {
             appendLine("[Débrief automatique] Séance réalisée :")
             appendLine(debrief.details)
             appendLine()
             appendLine("labelId : ${debrief.labelId} · sportType : ${debrief.sportType}")
             if (planned.isNotEmpty()) appendLine("Séance(s) prévue(s) ce jour-là : ${planned.joinToString(" + ")}")
-            container.db.details().get(debrief.labelId)?.let { d ->
+            detail?.let { d ->
                 ActivityDetailParser.describe(d).takeIf { it.isNotBlank() }?.let { appendLine("Fiche COROS : $it") }
                 d.lapSummary.takeIf { it.isNotBlank() }?.let { appendLine("Analyse des tours (calculée par l'app) :\n$it") }
             }
+            hrAnomalyLine?.let { appendLine("Anomalie FC (modèle personnel) : $it") }
             append(rpe?.let { "Mon RPE : $it/10" } ?: "RPE non renseigné")
             if (debrief.pain) append(" · douleur" + debrief.painNote.takeIf { it.isNotBlank() }?.let { " : $it" }.orEmpty())
             if (debrief.note.isNotBlank()) append(" · note : ${debrief.note}")

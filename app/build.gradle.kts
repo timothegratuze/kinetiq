@@ -19,9 +19,24 @@ val signingProps = Properties().apply {
 }
 val rotatedSigning = signingProps.getProperty("lineageFile") != null
 
+val disableLocalModel = providers.gradleProperty("kinetiq.noLocalModel").map { it.toBoolean() }.getOrElse(false)
+val hasLocalHrModel = !disableLocalModel && file("src/localModel/java/com/timot/coroscoach/agent/LocalHrAnomalyModel.kt").isFile
+val hasLocalHrModelTest = hasLocalHrModel && file("src/localModelTest/java/com/timot/coroscoach/agent/LocalHrAnomalyModelTest.kt").isFile
+
 android {
     namespace = "com.timot.coroscoach"
     compileSdk = 37
+
+    sourceSets {
+        getByName("main") {
+            kotlin.directories.add(if (hasLocalHrModel) "src/localModel/java" else "src/defaultModel/java")
+        }
+        if (hasLocalHrModelTest) {
+            getByName("test") {
+                kotlin.directories.add("src/localModelTest/java")
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.timot.kinetiq"

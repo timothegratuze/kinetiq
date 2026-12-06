@@ -5,6 +5,7 @@ Coach Android pour l'athlète hybride : arbitrer entre musculation lourde et cou
 - **Identifiant :** `applicationId` `com.timot.kinetiq` et schéma de retour OAuth propre (package Kotlin `com.timot.coroscoach`).
 - **Signature :** clés dans `../kinetiq-keys/` (ou `-Pkinetiq.signing=<dossier>`), jamais celles de Cap.
 - **Export :** `Téléchargements/Kinetiq/`. Une sauvegarde de Cap s'importe telle quelle (même schéma).
+- **Modèle ML personnel (anomalie FC, optionnel) :** détecteur local GradientBoosting entraînable sur ton archive Strava via [colab/kinetiq_personal_ml.ipynb](colab/kinetiq_personal_ml.ipynb), gardé hors Git dans `app/src/localModel/`.
 
 La suite de ce document décrit Cap, dont KINÉTIQ hérite.
 
@@ -397,7 +398,8 @@ app/src/main/java/com/timot/coroscoach/
 │              AthleteStatus (malade, voyage, reprise), HabitInsights (habitudes → nuits), MuscleFreshness,
 │              ActivityDetail (fiche COROS, analyse des tours), Wellbeing, CorosProbe,
 │              RaceHistory (temps officiel, équivalences, records), RaceFinder (courses retrouvées dans COROS),
-│              RaceHeat (chaleur des courses passées), Taper (affûtage selon la distance)
+│              RaceHeat (chaleur des courses passées), Taper (affûtage selon la distance),
+│              HrAnomaly (contrat détecteur FC ; implémentation dans src/defaultModel/ ou src/localModel/)
 ├── weather/   WeatherService (Open-Meteo, météo du matin), WeatherTool
 ├── data/      SecureStore, SettingsRepository, Backup, ExportWriter, NetworkRetry
 │   └── db/    Room v33 : conversations, messages, propositions, profil, mémoire,
@@ -432,10 +434,28 @@ Prérequis : JDK 17 et la plateforme Android 37 (`sdkmanager "platforms;android-
 
 ```bash
 ./gradlew ci                     # ce que vérifie la CI : tests, lint, build release
-./gradlew testDebugUnitTest      # 534 tests unitaires (JUnit + Robolectric)
+./gradlew -Pkinetiq.noLocalModel=true ci   # vérifie le build public sans modèle personnel
+./gradlew testDebugUnitTest      # tests unitaires (JUnit + Robolectric)
 ./gradlew assembleDebug          # APK debug (~80 Mo)
 ./gradlew assembleRelease        # APK release minifié R8 (~6,5 Mo), signé avec la lignée de clés
 ```
+
+### Modèle ML personnel (anomalie FC, hors Git)
+
+Kinétiq inclut une interface locale d'analyse de fréquence cardiaque ([HrAnomaly.kt](app/src/main/java/com/timot/coroscoach/agent/HrAnomaly.kt)), utilisée sur l'écran *Débrief* et injectée dans le contexte du coach (comparaison entre la FC réelle d'une sortie et la FC attendue selon l'allure, la distance, le dénivelé, la météo, le volume 7 j / 28 j et la fraîcheur post-musculation).
+
+Par respect pour la vie privée, **aucun poids entraîné sur un historique réel n'est stocké dans ce dépôt** :
+- Le code public compile par défaut le stub neutre [app/src/defaultModel/java/com/timot/coroscoach/agent/LocalHrAnomalyModel.kt](app/src/defaultModel/java/com/timot/coroscoach/agent/LocalHrAnomalyModel.kt) (`isAvailable = false`, aucune donnée).
+- Les dossiers `app/src/localModel/` et `app/src/localModelTest/` sont listés dans `.gitignore`.
+
+Pour générer et activer **ton propre modèle** sur ton historique Strava :
+1. Exporte ton archive Strava (*Paramètres → Mon compte → Demander votre archive*).
+2. Ouvre le notebook [colab/kinetiq_personal_ml.ipynb](colab/kinetiq_personal_ml.ipynb) dans Google Colab, importe ton archive `.zip` (ou `activities.csv`) et exécute toutes les cellules.
+3. Place les fichiers téléchargés localement (ils resteront ignorés par Git) :
+   - `LocalHrAnomalyModel.kt` → `app/src/localModel/java/com/timot/coroscoach/agent/LocalHrAnomalyModel.kt`
+   - `LocalHrAnomalyModelTest.kt` (optionnel) → `app/src/localModelTest/java/com/timot/coroscoach/agent/LocalHrAnomalyModelTest.kt`
+4. (Optionnel) Importe le fichier `kinetiq_strava_import.json` généré par le notebook sur ton téléphone via **Moi → Réglages → Sauvegarde → Importer** pour récupérer tes courses passées.
+5. Recompile (`./gradlew installDebug` ou `./gradlew assembleRelease`) : `app/build.gradle.kts` bascule automatiquement sur `src/localModel/`.
 
 **Tests :**
 - sanitizer de schémas, déduction d'arguments, compactage des réponses COROS ;

@@ -358,17 +358,24 @@ class CoachAgent(
         val loadText = history?.let { (metrics, activities, debriefs) ->
             runCatchingCancellable { LoadMonitor.describe(LoadMonitor.forStatus(LoadMonitor.compute(metrics, activities, debriefs, today, recentDetails, recentStrength), wellbeing?.guidance)) }.getOrNull()
         }
-        // Séances des 7 derniers jours avec leur fiche COROS (charge, effets aérobie/anaérobie, type, ressenti, tours).
+        // Séances des 7 derniers jours avec leur fiche COROS (charge, effets aérobie/anaérobie, type, ressenti, tours) et anomalie FC locale.
         val sessionsText = history?.let { (_, activities, _) ->
             val byId = recentDetails.associateBy { it.labelId }
             // Natation : SWOLF de référence et distance sans pause, calculés par l'app (pas d'analyse des tours).
             val swims = runCatchingCancellable { db.swim().since(today.minusDays(6).toString()) }.getOrDefault(emptyList()).associateBy { it.labelId }
             activities.filter { it.date >= today.minusDays(6).toString() }.sortedByDescending { it.date }.mapNotNull { a ->
                 val swim = swims[a.labelId]?.let { "\n  Natation : " + SwimStats.line(it, a.distanceKm?.times(1000)) }.orEmpty()
-                val d = byId[a.labelId] ?: return@mapNotNull swim.takeIf { it.isNotEmpty() }?.let { "- ${a.date} ${a.sport} « ${a.title} »$it" }
-                val line = ActivityDetailParser.describe(d)
-                if (line.isBlank() && d.lapSummary.isBlank() && swim.isEmpty()) return@mapNotNull null
-                "- ${a.date} ${a.sport} « ${a.title} » : $line" + d.lapSummary.takeIf { it.isNotBlank() }?.let { "\n  " + it.replace("\n", "\n  ") }.orEmpty() + swim
+                val d = byId[a.labelId]
+                val race = races.firstOrNull { it.debriefLabelId == a.labelId || (it.date == a.date && !it.dismissed) }
+                val elevPerKm = race?.elevationGainM?.let { e -> a.distanceKm?.takeIf { it > 0 }?.let { e / it } } ?: 0.0
+                val hrLine = runCatchingCancellable {
+                    HrAnomaly.assessActivity(a, activities, d, isRace = race != null, elevPerKm = elevPerKm)
+                }.getOrNull()?.let { "\n  Anomalie FC (modèle personnel) : ${it.summary}" }.orEmpty()
+                val line = d?.let(ActivityDetailParser::describe).orEmpty()
+                val lap = d?.lapSummary?.takeIf { it.isNotBlank() }?.let { "\n  " + it.replace("\n", "\n  ") }.orEmpty()
+                if (line.isBlank() && lap.isEmpty() && swim.isEmpty() && hrLine.isEmpty()) return@mapNotNull null
+                val header = if (line.isNotBlank()) "- ${a.date} ${a.sport} « ${a.title} » : $line" else "- ${a.date} ${a.sport} « ${a.title} »"
+                header + hrLine + lap + swim
             }.joinToString("\n").ifBlank { null }
         }
         // Muscu des 4 semaines (exercices, séries par groupe, 1RM estimé) ; au check-in (modèle léger), version courte :

@@ -21,3 +21,7 @@ signing.properties
 *.key
 .env
 .env.*
+
+# Modèle ML personnel (poids entraînés sur l'historique de l'athlète, générés via colab/kinetiq_personal_ml.ipynb)
+app/src/localModel/
+app/src/localModelTest/
