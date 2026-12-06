@@ -1,0 +1,312 @@
+package com.timot.coroscoach.agent
+
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.timot.coroscoach.data.Settings
+import com.timot.coroscoach.data.db.ActionStatus
+import com.timot.coroscoach.data.db.CoachDatabase
+import com.timot.coroscoach.data.db.ConversationEntity
+import com.timot.coroscoach.data.db.Events
+import com.timot.coroscoach.data.db.MessageEntity
+import com.timot.coroscoach.data.db.PendingActionEntity
+import com.timot.coroscoach.data.db.Role
+import com.timot.coroscoach.llm.LlmProvider
+import com.timot.coroscoach.llm.LlmResponse
+import com.timot.coroscoach.llm.ModelTier
+import com.timot.coroscoach.mcp.ToolOutcome
+import com.timot.coroscoach.mcp.UncertainWriteException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
+
+/** Validation des écritures COROS et issue des tours automatiques (sans IA ni réseau). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AgentRunnerTest {
+    private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), CoachDatabase::class.java)
+        .allowMainThreadQueries()
+        .build()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        db.close()
+    }
+
+    /** IA qui échoue toujours, et compte ses appels (une validation ne doit pas l'appeler). */
+    private class FailingLlm : LlmProvider {
+        val calls = AtomicInteger()
+        override suspend fun chat(
+            tier: ModelTier,
+            messages: List<JsonObject>,
+            tools: List<JsonObject>,
+            toolChoice: String,
+            reasoningEffort: String?,
+        ): LlmResponse {
+            calls.incrementAndGet()
+            error("quota épuisé (429)")
+        }
+    }
+
+    private class NoCoros : CorosTools {
+        override suspend fun tools() = emptyList<ToolSpec>()
+        override suspend fun call(name: String, arguments: JsonObject) = ToolOutcome("{}", isError = false)
+        override suspend fun snapshot() = "snap"
+    }
+
+    private val llm = FailingLlm()
+    private val writes = AtomicInteger()
+    private val invalidations = AtomicInteger()
+
+    private fun runner(write: suspend (String, JsonObject) -> ToolOutcome) = AgentRunner(
+        scope,
+        db,
+        CoachAgent(llm, NoCoros(), db, { Settings() }, LocalTools(db) { "snap" }),
+        writeCoros = { name, args -> writes.incrementAndGet(); write(name, args) },
+        invalidateCache = { invalidations.incrementAndGet() },
+    )
+
+    private suspend fun proposal(): Pair<Long, Long> {
+        val conv = db.conversations().insert(ConversationEntity(title = "Allègement"))
+        val id = db.actions().insert(
+            PendingActionEntity(conversationId = conv, toolCallId = "c1", toolName = "updateScheduledWorkout", argumentsJson = """{"scheduleId":"42"}""", title = "Footing 40 min"),
+        )
+        return conv to id
+    }
+
+    @Test
+    fun `lot valide d'un toucher - envoi dans l'ordre, decochees refusees, arret sur issue inconnue`() = runBlocking {
+        val conv = db.conversations().insert(ConversationEntity(title = "Semaine"))
+        val ids = listOf("Lundi", "Mardi", "Jeudi", "Samedi").map { day ->
+            db.actions().insert(PendingActionEntity(conversationId = conv, toolCallId = day, toolName = "createScheduledWorkout", argumentsJson = """{"day":"$day"}""", title = day, batchId = 7))
+        }
+        val sent = mutableListOf<String>()
+        val r = runner { _, args ->
+            val day = args["day"].toString().trim('"')
+            sent += day
+            if (day == "Jeudi") throw UncertainWriteException(java.net.SocketTimeoutException("timeout")) else ToolOutcome("ok", isError = false)
+        }
+        r.approveBatch(ids, excluded = setOf(ids[1])).join()
+        assertEquals(listOf("Lundi", "Jeudi"), sent)
+        assertEquals(
+            listOf(ActionStatus.EXECUTED, ActionStatus.REJECTED, ActionStatus.UNKNOWN, ActionStatus.PENDING),
+            ids.map { db.actions().get(it)!!.status },
+        )
+        assertTrue(db.messages().list(conv).any { it.hidden && it.content!!.startsWith("[Système] L'athlète a refusé la proposition #${ids[1]} « Mardi »") })
+    }
+
+    @Test
+    fun `double tap, une seule ecriture COROS, sans appel a l'IA`() = runBlocking {
+        val (conv, id) = proposal()
+        // Second toucher pendant l'écriture du premier, à coup sûr (sans délai réel).
+        val writing = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val r = runner { _, _ -> writing.complete(Unit); release.await(); ToolOutcome("""{"result":"ok"}""", isError = false) }
+        val first = r.approve(id)
+        withTimeout(5_000) { writing.await() }
+        withTimeout(5_000) { r.approve(id).join() }
+        release.complete(Unit)
+        first.join()
+        assertEquals(1, writes.get())
+        assertEquals(1, invalidations.get())
+        assertEquals(0, llm.calls.get())
+        assertEquals(ActionStatus.EXECUTED, db.actions().get(id)!!.status)
+        val messages = db.messages().list(conv)
+        assertTrue(messages.any { it.role == Role.USER && it.hidden && it.content!!.startsWith("[Système] L'athlète a validé") })
+        assertTrue(messages.any { it.role == Role.EVENT && it.content!!.startsWith("Appliqué dans COROS : « Footing 40 min »") })
+    }
+
+    @Test
+    fun `refus de COROS, proposition en echec puis revalidable`() = runBlocking {
+        val (conv, id) = proposal()
+        var first = true
+        val r = runner { _, _ -> if (first) { first = false; ToolOutcome("Editable via MCP: no", isError = true) } else ToolOutcome("ok", isError = false) }
+        r.approve(id).join()
+        assertEquals(ActionStatus.FAILED, db.actions().get(id)!!.status)
+        assertEquals(0, invalidations.get())
+        assertTrue(db.messages().list(conv).any { it.role == Role.EVENT && it.content!!.startsWith("Échec : « Footing 40 min » refusé par COROS") })
+        r.approve(id).join()
+        assertEquals(ActionStatus.EXECUTED, db.actions().get(id)!!.status)
+        assertEquals(2, writes.get())
+    }
+
+    @Test
+    fun `envoi sans reponse, issue inconnue, jamais renvoye d'office`() = runBlocking {
+        val (conv, id) = proposal()
+        val r = runner { _, _ -> throw UncertainWriteException(java.net.SocketTimeoutException("timeout")) }
+        r.approve(id).join()
+        assertEquals(ActionStatus.UNKNOWN, db.actions().get(id)!!.status)
+        // COROS a pu changer : le cache est relu.
+        assertEquals(1, invalidations.get())
+        val note = db.messages().list(conv).last { it.role == Role.USER && it.hidden }.content!!
+        assertTrue(note, note.contains("Ne la repropose pas telle quelle") && !note.contains("propose une correction"))
+        assertTrue(db.messages().list(conv).none { it.role == Role.EVENT && com.timot.coroscoach.data.db.Events.isFailure(it.content) })
+        // Un nouveau tap « Valider » ne renvoie rien tant que l'athlète n'a pas tranché.
+        r.approve(id).join()
+        assertEquals(1, writes.get())
+        assertEquals(ActionStatus.UNKNOWN, db.actions().get(id)!!.status)
+    }
+
+    @Test
+    fun `issue inconnue tranchee par l'athlete`() = runBlocking {
+        val (conv, present) = proposal()
+        val absent = db.actions().insert(
+            PendingActionEntity(conversationId = conv, toolCallId = "c2", toolName = "createScheduledWorkout", argumentsJson = "{}", title = "Seuil", status = ActionStatus.UNKNOWN),
+        )
+        db.actions().update(db.actions().get(present)!!.copy(status = ActionStatus.UNKNOWN))
+        val r = runner { _, _ -> ToolOutcome("ok", isError = false) }
+        r.resolveUnknown(present, applied = true).join()
+        assertEquals(ActionStatus.EXECUTED, db.actions().get(present)!!.status)
+        assertEquals(0, writes.get())
+        assertTrue(db.messages().list(conv).any { it.role == Role.EVENT && it.content == "Constaté dans COROS : « Footing 40 min »." })
+        r.resolveUnknown(absent, applied = false).join()
+        assertEquals(ActionStatus.EXECUTED, db.actions().get(absent)!!.status)
+        assertEquals(1, writes.get())
+        // Déjà tranchée : un second tap ne fait rien.
+        r.resolveUnknown(absent, applied = false).join()
+        assertEquals(1, writes.get())
+    }
+
+    @Test
+    fun `envoi interrompu par la mort du processus repris en issue inconnue`() = runBlocking {
+        val (conv, id) = proposal()
+        db.actions().update(db.actions().get(id)!!.copy(status = ActionStatus.EXECUTING, updatedAt = System.currentTimeMillis() - 60_000))
+        val r = runner { _, _ -> ToolOutcome("ok", isError = false) }
+        r.recoverInterrupted()
+        assertEquals(ActionStatus.UNKNOWN, db.actions().get(id)!!.status)
+        assertTrue(db.messages().list(conv).any { it.role == Role.EVENT && it.content!!.startsWith("Issue inconnue pour « Footing 40 min »") })
+        assertEquals(0, writes.get())
+    }
+
+    @Test
+    fun `refus par l'athlete, rien ne part vers COROS`() = runBlocking {
+        val (_, id) = proposal()
+        val r = runner { _, _ -> ToolOutcome("ok", isError = false) }
+        r.reject(id).join()
+        r.approve(id).join()
+        assertEquals(ActionStatus.REJECTED, db.actions().get(id)!!.status)
+        assertEquals(0, writes.get())
+    }
+
+    @Test
+    fun `tour en echec, cause affichee et discussion automatique vide supprimee`() = runBlocking {
+        val r = runner { _, _ -> ToolOutcome("ok", isError = false) }
+        val auto = db.conversations().insert(ConversationEntity(title = "Bilan hebdo"))
+        db.messages().insert(MessageEntity(conversationId = auto, role = Role.USER, hidden = true, content = Prompts.WEEKLY_TRIGGER))
+        assertFalse(r.run(auto))
+        assertNull(r.visibleReply(auto))
+        assertTrue(r.lastError(auto)!!, r.lastError(auto)!!.contains("quota"))
+        assertTrue(r.discardIfEmpty(auto))
+        assertNull(db.conversations().get(auto))
+
+        // Une discussion où l'athlète a écrit est gardée, même sans réponse.
+        val chat = db.conversations().insert(ConversationEntity(title = "Question"))
+        db.messages().insert(MessageEntity(conversationId = chat, role = Role.USER, content = "Je peux courir demain ?"))
+        assertFalse(r.run(chat))
+        assertFalse(r.discardIfEmpty(chat))
+        assertNotNull(db.conversations().get(chat))
+    }
+
+    @Test
+    fun `envoi puis ecran quitte aussitot, message et discussion gardes`() = runBlocking {
+        val r = runner { _, _ -> ToolOutcome("ok", isError = false) }
+        val conv = db.conversations().insert(ConversationEntity(title = "Discussion"))
+        // Ordre de l'écran : envoi, puis suppression de la discussion vide au départ de l'écran.
+        val job = r.send(conv, "Je peux courir demain ?")
+        assertFalse(r.discardIfUnused(conv))
+        job.join()
+        assertNotNull(db.conversations().get(conv))
+        assertTrue(db.messages().list(conv).any { it.role == Role.USER && it.content == "Je peux courir demain ?" })
+        // Discussion ouverte puis quittée sans rien envoyer : supprimée.
+        val empty = db.conversations().insert(ConversationEntity(title = "Brouillon"))
+        assertTrue(r.discardIfUnused(empty))
+        assertNull(db.conversations().get(empty))
+    }
+
+    @Test
+    fun `tour automatique sans COROS, aucun appel a l'IA et tache a retenter`() = runBlocking {
+        val down = object : CorosTools {
+            override suspend fun tools(): List<ToolSpec>? = null
+            override suspend fun call(name: String, arguments: JsonObject) = ToolOutcome("{}", isError = true)
+            override suspend fun snapshot(): String? = null
+        }
+        val r = AgentRunner(scope, db, CoachAgent(llm, down, db, { Settings() }, LocalTools(db) { "snap" }), writeCoros = { _, _ -> ToolOutcome("ok", false) }, invalidateCache = {})
+        val weekly = db.conversations().insert(ConversationEntity(title = "Bilan hebdo", kind = com.timot.coroscoach.data.db.ConversationKind.WEEKLY))
+        db.messages().insert(MessageEntity(conversationId = weekly, role = Role.USER, hidden = true, content = Prompts.WEEKLY_TRIGGER))
+        assertFalse(r.run(weekly))
+        assertEquals(0, llm.calls.get())
+        assertTrue(r.lastError(weekly)!!, r.lastError(weekly)!!.contains("COROS"))
+    }
+
+    @Test
+    fun `repere d'echec en texte, anciens messages reconnus`() {
+        assertTrue(com.timot.coroscoach.data.db.Events.isFailure("Échec : quota épuisé (429)"))
+        assertTrue(com.timot.coroscoach.data.db.Events.isFailure("⚠️ quota épuisé (429)"))
+        assertFalse(com.timot.coroscoach.data.db.Events.isFailure("Appliqué dans COROS : « Footing »"))
+        assertEquals("quota épuisé (429)", com.timot.coroscoach.data.db.Events.cause("⚠️ quota épuisé (429)"))
+    }
+
+    @Test
+    fun `requetes ciblees - derniere reponse visible, dernier echec, echange visible, sans lire toute la discussion`() = runBlocking {
+        val conv = db.conversations().insert(ConversationEntity(title = "Check-in"))
+        val m = db.messages()
+        val r = runner { _, _ -> ToolOutcome("ok", isError = false) }
+        assertFalse(m.exists(conv))
+        m.insert(MessageEntity(conversationId = conv, role = Role.USER, content = "[déclencheur]", hidden = true))
+        assertTrue(m.exists(conv))
+        assertFalse(m.hasVisibleUser(conv))
+        assertFalse(m.hasVisibleExchange(conv))
+        m.insert(MessageEntity(conversationId = conv, role = Role.ASSISTANT, content = "Feu vert pour le seuil"))
+        // Appel d'outil (sans texte), réponse masquée, réponse vide : jamais retenus comme dernière réponse.
+        m.insert(MessageEntity(conversationId = conv, role = Role.ASSISTANT, content = null, toolCallsJson = "[]"))
+        m.insert(MessageEntity(conversationId = conv, role = Role.ASSISTANT, content = "Masquée", hidden = true))
+        m.insert(MessageEntity(conversationId = conv, role = Role.ASSISTANT, content = " \n\t"))
+        m.insert(MessageEntity(conversationId = conv, role = Role.EVENT, content = Events.LEGACY_FAILURE + "\uFE0F ancien échec"))
+        m.insert(MessageEntity(conversationId = conv, role = Role.EVENT, content = "Appliqué dans COROS : « Footing »"))
+        assertEquals("Feu vert pour le seuil", r.visibleReply(conv))
+        assertEquals("ancien échec", r.lastError(conv))
+        assertTrue(m.hasVisibleExchange(conv))
+        assertFalse(m.hasVisibleUser(conv))
+        m.insert(MessageEntity(conversationId = conv, role = Role.EVENT, content = Events.FAILURE + "quota épuisé"))
+        assertEquals("quota épuisé", r.lastError(conv))
+        m.insert(MessageEntity(conversationId = conv, role = Role.USER, content = "Je peux courir ?"))
+        assertTrue(m.hasVisibleUser(conv))
+    }
+
+    @Test
+    fun `echec du tour - cle ou jeton masque avant d'aller en base`() = runBlocking {
+        val leaky = object : LlmProvider {
+            override suspend fun chat(
+                tier: ModelTier,
+                messages: List<JsonObject>,
+                tools: List<JsonObject>,
+                toolChoice: String,
+                reasoningEffort: String?,
+            ): LlmResponse = error("HTTP 400 : clé AIzaSyA1234567890abcdefghijklmnop refusée, Bearer abc.def.ghi")
+        }
+        val r = AgentRunner(scope, db, CoachAgent(leaky, NoCoros(), db, { Settings() }, LocalTools(db) { "snap" }), writeCoros = { _, _ -> ToolOutcome("ok", false) }, invalidateCache = {})
+        val conv = db.conversations().insert(ConversationEntity(title = "Question"))
+        db.messages().insert(MessageEntity(conversationId = conv, role = Role.USER, content = "Je peux courir ?"))
+        assertFalse(r.run(conv))
+        val error = r.lastError(conv)!!
+        assertFalse(error, error.contains("AIzaSy") || error.contains("abc.def.ghi"))
+        assertTrue(error, error.contains("HTTP 400"))
+    }
+}

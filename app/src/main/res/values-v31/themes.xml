@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Écran de démarrage (Android 12 et plus) : fond noir et monogramme statique, sans animation (sobriété). -->
+    <style name="Theme.CorosCoach" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/coach_background</item>
+        <item name="android:windowSplashScreenBackground">@color/coach_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>

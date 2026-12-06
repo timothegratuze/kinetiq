@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Travail « expedited » de WorkManager exécuté en service de premier plan sur Android < 12. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <!-- Agenda du téléphone, en lecture seule et sur option : indisponibilités (voyages, journées entières). -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".CoachApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.CorosCoach">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Reçoit la redirection OAuth COROS (<applicationId>:/oauth2redirect). -->
+        <activity
+            android:name=".auth.OAuthRedirectActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="${applicationId}" />
+            </intent-filter>
+        </activity>
+        <!-- Réponses rapides du check-in (boutons de la notification). -->
+        <receiver
+            android:name=".work.CheckInActionReceiver"
+            android:exported="false" />
+
+        <!-- Changement de fuseau ou d'horloge : recalage des tâches sur l'heure locale. -->
+        <receiver
+            android:name=".work.TimeChangeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Allègement de la séance au check-in : Appliquer / Garder la séance (boutons de la notification). -->
+        <receiver
+            android:name=".work.CheckInAdjustReceiver"
+            android:exported="false" />
+
+        <!-- Type de semaine au brief du dimanche (boutons de la notification). -->
+        <receiver
+            android:name=".work.WeekKindReceiver"
+            android:exported="false" />
+
+        <!-- RPE rapide après une séance (boutons de la notification). -->
+        <receiver
+            android:name=".work.DebriefActionReceiver"
+            android:exported="false" />
+
+        <!-- Widget d'écran d'accueil (Glance). -->
+        <receiver
+            android:name=".widget.CoachWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/coach_widget_info" />
+        </receiver>
+
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+    </application>
+</manifest>

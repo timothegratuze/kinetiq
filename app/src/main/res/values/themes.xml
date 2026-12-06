@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Thème sombre permanent : fond nuit dès le lancement (pas de flash blanc). Barres système : bord à bord
+         imposé depuis targetSdk 35 (enableEdgeToEdge), leurs couleurs ne se règlent plus ici. -->
+    <style name="Theme.CorosCoach" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/coach_background</item>
+    </style>
+</resources>

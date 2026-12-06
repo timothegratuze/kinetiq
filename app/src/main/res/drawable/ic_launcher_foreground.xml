@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  KINÉTIQ : monogramme « K » de l'athlète hybride. Hampe Craie (#EDE6D6), bras Force (#FF8FB0), jambe Endurance
+  (#5CC8F0), sur fond noir (ic_launcher.xml). Grille de 108 dp, glyphe de 44 dp centré dans la zone sûre (cercle de 66 dp).
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M 50.3,52.2 L 68.7,76"
+        android:strokeWidth="8.25"
+        android:strokeColor="#5CC8F0"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M 43,55.8 L 66.8,32"
+        android:strokeWidth="8.25"
+        android:strokeColor="#FF8FB0"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M 39.3,32 L 39.3,76"
+        android:strokeWidth="8.25"
+        android:strokeColor="#EDE6D6"
+        android:strokeLineCap="round" />
+</vector>

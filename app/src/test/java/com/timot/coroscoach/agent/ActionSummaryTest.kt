@@ -1,0 +1,44 @@
+package com.timot.coroscoach.agent
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ActionSummaryTest {
+    @Test
+    fun `les lignes viennent des vrais arguments, pas du resume du coach`() {
+        val args = """{"scheduleId":"42","coach_proposal":{"titre":"Footing léger","apres":"Footing 40 min"},
+            "workout":{"name":"Seuil 3 x 10","sportType":1,"sections":[{"name":"Échauffement","duration":600},{"name":"Seuil","duration":1800,"steps":[{"duration":600}]}]}}"""
+        val lines = ActionSummary.lines("updateScheduledWorkout", args)
+        assertEquals("Remplacer le contenu d'une séance planifiée", lines[0])
+        assertTrue(lines.toString(), "Séance visée : scheduleId 42" in lines)
+        // Le nom réellement envoyé, même si le résumé du coach parle d'un footing léger.
+        assertTrue(lines.toString(), "Nom : Seuil 3 x 10" in lines)
+        assertTrue(lines.toString(), "Sport : course (code 1)" in lines)
+        assertTrue(lines.toString(), "2 bloc(s)" in lines)
+        assertTrue(lines.toString(), lines.any { it.startsWith("Bloc 2 « Seuil » : duration 1800") && it.endsWith("1 sous-bloc(s)") })
+    }
+
+    @Test
+    fun `date lisible et sport du schema COROS`() {
+        val lines = ActionSummary.lines("createScheduledWorkout", """{"date":"20261104","course":{"courseName":"Vélo facile","sportType":2,"sections":[]}}""")
+        assertTrue(lines.toString(), "Date : mercredi 4 nov. 2026" in lines)
+        assertTrue(lines.toString(), "Sport : vélo (code 2)" in lines)
+    }
+
+    @Test
+    fun `natation affichee Natation, par le code de sport, le nom ou le titre d'une seance de bibliotheque`() {
+        assertTrue("Sport : natation (code 3)" in ActionSummary.lines("createScheduledWorkout", """{"date":"20261104","course":{"courseName":"Piscine","sportType":3}}"""))
+        assertTrue("Sport : Natation" in ActionSummary.lines("createScheduledWorkout", """{"date":"20261104","course":{"courseName":"Natation 900 m"}}"""))
+        val library = """{"workoutId":"481121633940193679","date":"20261104"}"""
+        assertTrue("Sport : Natation (d'après le titre proposé)" in ActionSummary.lines("scheduleWorkout", library, "Natation S2 mardi"))
+        assertFalse(ActionSummary.lines("scheduleWorkout", library, "Muscu haut du corps").any { it.startsWith("Sport") })
+        assertFalse(ActionSummary.lines("scheduleWorkout", library).any { it.startsWith("Sport") })
+    }
+
+    @Test
+    fun `arguments illisibles, aucune ligne`() {
+        assertEquals(emptyList<String>(), ActionSummary.lines("createScheduledWorkout", "pas du json"))
+    }
+}

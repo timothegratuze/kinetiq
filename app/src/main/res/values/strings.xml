@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">KINÉTIQ</string>
+    <string name="channel_coach">Coach</string>
+    <string name="channel_coach_desc">Check-ins matinaux et bilans hebdo</string>
+    <string name="widget_name">KINÉTIQ — séance du jour</string>
+    <string name="widget_description">Séance du jour, récupération et prochaine course.</string>
+</resources>
