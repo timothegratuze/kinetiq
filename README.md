@@ -450,11 +450,11 @@ Par respect pour la vie privée, **aucun poids entraîné sur un historique rée
 
 Pour générer et activer **ton propre modèle** sur ton historique Strava :
 1. Exporte ton archive Strava (*Paramètres → Mon compte → Demander votre archive*).
-2. Ouvre le notebook [colab/kinetiq_personal_ml.ipynb](colab/kinetiq_personal_ml.ipynb) dans Google Colab, importe ton archive `.zip` (ou `activities.csv`) et exécute toutes les cellules.
+2. Ouvre le notebook [colab/kinetiq_personal_ml.ipynb](colab/kinetiq_personal_ml.ipynb) dans Google Colab, importe ton archive `.zip` (ou `activities.csv`) et exécute toutes les cellules (calcul de tes zones FC/Allures Friel, backtest des règles et entraînement du modèle ML).
 3. Place les fichiers téléchargés localement (ils resteront ignorés par Git) :
    - `LocalHrAnomalyModel.kt` → `app/src/localModel/java/com/timot/coroscoach/agent/LocalHrAnomalyModel.kt`
    - `LocalHrAnomalyModelTest.kt` (optionnel) → `app/src/localModelTest/java/com/timot/coroscoach/agent/LocalHrAnomalyModelTest.kt`
-4. (Optionnel) Importe le fichier `kinetiq_strava_import.json` généré par le notebook sur ton téléphone via **Moi → Réglages → Sauvegarde → Importer** pour récupérer tes courses passées.
+4. (Optionnel) Copie le bloc **Zones FC & Allures** affiché par le notebook dans **Moi → Zones**, et importe `kinetiq_strava_import.json` sur ton téléphone via **Moi → Réglages → Sauvegarde → Importer** pour récupérer tes courses passées.
 5. Recompile (`./gradlew installDebug` ou `./gradlew assembleRelease`) : `app/build.gradle.kts` bascule automatiquement sur `src/localModel/`.
 
 **Tests :**
