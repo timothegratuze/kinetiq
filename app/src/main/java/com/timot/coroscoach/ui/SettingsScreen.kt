@@ -88,6 +88,7 @@ private enum class SettingsPage(val title: String) {
     WEATHER("Météo et agenda"),
     MODELS("Modèles IA"),
     BACKUP("Sauvegarde"),
+    DATA("Données envoyées"),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -169,6 +170,7 @@ fun SettingsScreen(container: AppContainer, openDebug: () -> Unit, onBack: (() -
                     SettingsPage.WEATHER -> WeatherAgendaSettings(st)
                     SettingsPage.MODELS -> ModelSettings(st)
                     SettingsPage.BACKUP -> BackupSettings(st)
+                    SettingsPage.DATA -> DataSentContent(container, s, st.persistNow)
                 }
             }
         }
@@ -213,6 +215,8 @@ private fun MainPage(st: SettingsState, openDebug: () -> Unit, open: (SettingsPa
     }
 
     SectionCard(spacing = 0.dp) {
+        ListRow(title = "Données envoyées", caption = dataSentCaption(s), onClick = { open(SettingsPage.DATA) })
+        RowDivider()
         ListRow(title = "Connexions et clés", caption = "Région COROS, connexion, clé Gemini, test", onClick = { open(SettingsPage.CONNECTIONS) })
         RowDivider()
         ListRow(title = "Météo et agenda", caption = "Lieu : ${s.weatherPlaceName}, agenda du téléphone, widget", onClick = { open(SettingsPage.WEATHER) })

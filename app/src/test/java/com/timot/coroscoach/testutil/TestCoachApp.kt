@@ -36,7 +36,13 @@ class TestCoachApp : CoachApp() {
         },
         engine = MockEngine { request -> coros.handle(this, request) },
         clock = clock,
-    )
+        // Pas d'attente réelle avant le nouvel essai d'une lecture COROS.
+        corosRetryDelayMs = { 0L },
+    ).also { c ->
+        // App « configurée » par défaut : envoi des données accepté, analyses automatiques activées. Les tests du
+        // consentement retirent eux-mêmes ces accords.
+        kotlinx.coroutines.runBlocking { c.settings.update { it.copy(aiConsent = true, autoAi = true) } }
+    }
 
     override fun startUp() = Unit
 

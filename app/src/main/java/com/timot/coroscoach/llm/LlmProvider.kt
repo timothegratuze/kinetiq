@@ -49,6 +49,12 @@ data class LlmResponse(
     val cachedTokens: Int? = null,
     val outputTokens: Int? = null,
 ) {
+    /** Réponse coupée par la limite de longueur du modèle (`finish_reason: length`) : texte ou arguments d'outil incomplets. */
+    val truncated: Boolean get() = finishReason == "length"
+
+    /** Réponse retenue par le filtre de contenu du fournisseur (`finish_reason: content_filter`). */
+    val filtered: Boolean get() = finishReason == "content_filter"
+
     /** Légende sous la réponse : modèle, puis jetons d'entrée et part en cache. */
     fun caption(): String? {
         val tokens = promptTokens?.let { p ->

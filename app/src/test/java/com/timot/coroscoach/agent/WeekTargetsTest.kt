@@ -49,8 +49,11 @@ class WeekTargetsTest {
     private val today = LocalDate.of(2026, 10, 28)
     private val paces = PaceCalibration.PaceSet(PaceCalibration.Source.COROS, "seuil COROS", today, 250, 1.06, false, 250)
 
+    /** Une sortie de 18 km la semaine passée : l'athlète n'est pas en reprise (plafond de reprise hors sujet ici). */
     private fun facts(frame: List<FrameWeekEntity>) = PlanRules.Facts(
-        today = today, done = emptyList(), planned = emptyList(), races = emptyList(), runPaceSec = 330.0, frame = frame, paces = paces,
+        today = today,
+        done = listOf(PlanRules.Done(today.minusDays(7), run = true, km = 18.0, key = false)),
+        planned = emptyList(), races = emptyList(), runPaceSec = 330.0, frame = frame, paces = paces,
     )
 
     private fun proposed(sections: String) = PlanRules.parse(

@@ -26,9 +26,11 @@ import io.modelcontextprotocol.kotlin.sdk.types.RPCError
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import io.modelcontextprotocol.kotlin.sdk.types.Tool
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 
 data class ToolOutcome(val text: String, val isError: Boolean)
@@ -47,6 +49,8 @@ class CorosMcpClient(
     private val log: TechLog? = null,
     /** Tests : faux serveur COROS. */
     engine: HttpClientEngine? = null,
+    /** Pause avant le nouvel essai d'une lecture en échec, selon l'erreur. */
+    private val retryDelayMs: (Throwable) -> Long = { defaultRetryDelayMs(it) },
 ) {
     private val http = HttpClient(engine ?: transportEngine()) {
         install(SSE)
@@ -158,8 +162,14 @@ class CorosMcpClient(
             val authError = isAuthError(e, strict = !retry)
             if (!authError && !retry) throw e
             used?.let { sessions.reset(it) }
-            // Un seul renouvellement pour un même jeton périmé, même si plusieurs appels reçoivent le 401.
-            if (authError) bearer = auth.accessToken(forceRefresh = true, staleToken = usedBearer)
+            if (authError) {
+                // Un seul renouvellement pour un même jeton périmé, même si plusieurs appels reçoivent le 401.
+                bearer = auth.accessToken(forceRefresh = true, staleToken = usedBearer)
+            } else {
+                // Panne ou surcharge : courte pause aléatoire avant l'unique nouvel essai, pour ne pas renvoyer aussitôt
+                // (et toutes ensemble) les lectures parallèles d'une synchro à un serveur qui vient de refuser.
+                delay(retryDelayMs(e))
+            }
             return block(sessions.get())
         }
     }
@@ -167,6 +177,22 @@ class CorosMcpClient(
     internal companion object {
         const val OFFLINE_WAIT_MS = 60_000L
         private const val LOG_TASK = "COROS (MCP)"
+
+        /**
+         * Pause avant le nouvel essai d'une lecture : 0,25 à 0,75 s, 1 à 2 s quand COROS a répondu 429 ou 5xx
+         * (surcharge). Tirée au hasard pour que les lectures parallèles ne repartent pas au même instant ; courte, car
+         * pendant une panne chaque lecture l'attend avant d'échouer pour de bon.
+         */
+        fun defaultRetryDelayMs(e: Throwable, random: Random = Random.Default): Long {
+            var overloaded = false
+            var current: Throwable? = e
+            while (current != null && !overloaded) {
+                val code = (current as? StreamableHttpError)?.code ?: 0
+                overloaded = code == 429 || code >= 500
+                current = current.cause
+            }
+            return if (overloaded) 1_000L + random.nextLong(1_000L) else 250L + random.nextLong(500L)
+        }
 
         /**
          * OkHttp sans renvoi automatique : par défaut, quand une connexion réutilisée tombe après l'envoi d'une

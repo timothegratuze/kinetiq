@@ -6,7 +6,7 @@ Branché sur une montre COROS, il lit tes données (activités, sommeil, VFC, r�
 
 - **COROS officiel** : serveur MCP officiel (OAuth 2.1), sans API non documentée.
 - **IA au choix** : Gemini par défaut, MiMo en secours si le quota est épuisé.
-- **Tout sur le téléphone** : pas de serveur, secrets chiffrés (Tink + Android Keystore).
+- **Pas de serveur** : tout tourne sur le téléphone, secrets chiffrés (Tink + Android Keystore). Le contexte du coach part au fournisseur d'IA, seulement après ton accord (*Réglages → Données envoyées*).
 - **IA économe** : ce qui peut se faire avec des règles locales se fait sans IA.
 
 ## Ce que fait l'app
@@ -41,8 +41,9 @@ Le build release est signé avec les clés de `../kinetiq-keys/` (ou `-Pkinetiq.
 **Configuration** (*Moi → Réglages*)
 1. **COROS** : choisis la région, puis *Connecter COROS*.
 2. **Gemini** : colle la clé, puis *Tester*.
-3. **Météo** : cherche ta ville (Paris par défaut).
-4. **Profil** : dans un chat, demande au coach de construire ton profil à partir de tes données COROS.
+3. **Données envoyées** : lis ce qui part au fournisseur d'IA et accepte l'envoi, sans quoi le coach ne répond pas. Active *Analyses automatiques* pour recevoir check-in, débriefs et bilans sans ouvrir l'app.
+4. **Météo** : cherche ta ville (Paris par défaut).
+5. **Profil** : dans un chat, demande au coach de construire ton profil à partir de tes données COROS.
 
 Une sauvegarde de Cap s'importe telle quelle. Les exports vont dans `Téléchargements/Kinetiq/`.
 

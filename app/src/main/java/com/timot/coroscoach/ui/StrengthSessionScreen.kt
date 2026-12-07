@@ -43,6 +43,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,6 +132,35 @@ internal fun toRows(forms: List<ExerciseForm>): Pair<List<StrengthEntry.Row>?, S
     return rows to null
 }
 
+/** Saisie aplatie en chaînes (nom, nombre de séries, puis répétitions, charge, RPE de chaque série) pour être gardée. */
+internal fun flatten(forms: List<ExerciseForm>): List<String> = buildList {
+    forms.forEach { f ->
+        add(f.name)
+        add(f.sets.size.toString())
+        f.sets.forEach { s ->
+            add(s.reps)
+            add(s.kg)
+            add(s.rpe?.toString().orEmpty())
+        }
+    }
+}
+
+/** Inverse de [flatten] ; une liste incohérente s'arrête au dernier exercice complet. */
+internal fun unflatten(flat: List<String>): List<ExerciseForm> {
+    val out = mutableListOf<ExerciseForm>()
+    var i = 0
+    while (i + 1 < flat.size) {
+        val count = flat[i + 1].toIntOrNull()?.takeIf { it >= 0 && i + 2 + it * 3 <= flat.size } ?: break
+        val start = i + 2
+        out += ExerciseForm(flat[i], List(count) { k -> SetForm(flat[start + k * 3], flat[start + k * 3 + 1], flat[start + k * 3 + 2].toDoubleOrNull()) })
+        i = start + count * 3
+    }
+    return out
+}
+
+/** La saisie survit à un aller-retour d'écran (« Mes records », autre onglet) et à la mort du process. */
+private val FormsSaver = listSaver<List<ExerciseForm>, String>(save = { flatten(it) }, restore = { unflatten(it) })
+
 /**
  * Séance de muscu série par série, sans IA (comme le journal du matin) : séries de la montre préremplies quand COROS a
  * la séance du jour, à nommer et compléter (répétitions, charge, RPE) ; sinon saisie libre, gardée dans l'app.
@@ -141,11 +172,23 @@ fun StrengthSessionScreen(container: AppContainer, onBack: () -> Unit, openRecor
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snack = LocalSnack.current
+    val today = LocalDate.now().toString()
+    // Jour choisi à la main, avec le jour de ce choix : gardé pour la journée seulement. Un écran restauré un autre
+    // jour (onglet resté ouvert) revient à la date par défaut plutôt qu'à une date périmée.
+    var picked by rememberSaveable { mutableStateOf<String?>(null) }
     var date by remember(initialDate) {
-        mutableStateOf(initialDate?.takeIf { runCatching { LocalDate.parse(it) }.isSuccess } ?: LocalDate.now().toString())
+        mutableStateOf(
+            picked?.split('|')?.takeIf { it.size == 2 && it[1] == today }?.get(0)
+                ?: initialDate?.takeIf { runCatching { LocalDate.parse(it) }.isSuccess }
+                ?: today,
+        )
     }
-    var exercises by remember { mutableStateOf(listOf<ExerciseForm>()) }
-    var note by remember { mutableStateOf<String?>(null) }
+    var exercises by rememberSaveable(stateSaver = FormsSaver) { mutableStateOf(listOf<ExerciseForm>()) }
+    // Séance telle que lue ou enregistrée : la saisie est « en cours » dès qu'elle s'en écarte.
+    var base by rememberSaveable(stateSaver = FormsSaver) { mutableStateOf(listOf<ExerciseForm>()) }
+    // Jour dont la séance est à l'écran : sa saisie en cours n'est pas écrasée par une relecture au retour sur l'écran.
+    var loadedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var note by rememberSaveable { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -167,12 +210,42 @@ fun StrengthSessionScreen(container: AppContainer, onBack: () -> Unit, openRecor
     // Séance du jour choisi relue à chaque changement de date (lecture COROS pour les séries de la montre).
     LaunchedEffect(date) {
         val day = runCatching { LocalDate.parse(date) }.getOrNull() ?: return@LaunchedEffect
+        // Saisie en cours pour ce jour (retour depuis « Mes records » ou un autre onglet, process relancé) : gardée
+        // telle quelle. Sans saisie en cours, la séance est relue : COROS a pu la recevoir entre-temps.
+        if (loadedFor == date && exercises != base) {
+            loading = false
+            return@LaunchedEffect
+        }
         loading = true
         error = null
         val draft = runCatchingCancellable { container.strengthEntry.draft(day) }.getOrNull()
         exercises = draft?.rows?.let(::forms).orEmpty()
+        base = exercises
         note = draft?.note ?: "Séance illisible : saisis-la à la main."
+        loadedFor = date
         loading = false
+    }
+
+    val dirty = !loading && exercises != base
+    val back = rememberDiscardGuard(dirty && !saving, onBack)
+    // Changer de jour remplace les séries à l'écran : même confirmation que le retour quand une saisie est en cours.
+    var pendingDate by remember { mutableStateOf<String?>(null) }
+    fun show(iso: String) {
+        date = iso
+        picked = "$iso|$today"
+    }
+    fun pickDate(iso: String) {
+        if (iso == date) return
+        if (dirty) pendingDate = iso else show(iso)
+    }
+    pendingDate?.let { target ->
+        ConfirmDialog(
+            title = "Abandonner tes modifications ?",
+            text = "Ce que tu as saisi pour ce jour ne sera pas enregistré.",
+            confirmLabel = "Abandonner",
+            onConfirm = { show(target) },
+            onDismiss = { pendingDate = null },
+        )
     }
 
     fun update(i: Int, f: ExerciseForm) {
@@ -193,6 +266,8 @@ fun StrengthSessionScreen(container: AppContainer, onBack: () -> Unit, openRecor
             saving = false
             if (result is StrengthEntry.Result.Saved) {
                 error = null
+                // Ce qui vient d'être enregistré devient la référence : plus rien à abandonner.
+                base = exercises
                 refreshKey++
                 NotificationManagerCompat.from(context).cancel(Notifier.debriefId(result.labelId))
                 snack?.show(result.text.lines().first())
@@ -206,7 +281,7 @@ fun StrengthSessionScreen(container: AppContainer, onBack: () -> Unit, openRecor
         topBar = {
             TopAppBar(
                 title = { Text("Séance de muscu") },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour") } },
+                navigationIcon = { IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Retour") } },
                 actions = { TextButton(onClick = openRecords) { Text("Mes records") } },
             )
         },
@@ -239,7 +314,7 @@ fun StrengthSessionScreen(container: AppContainer, onBack: () -> Unit, openRecor
             verticalArrangement = Arrangement.spacedBy(Space.cardGap),
         ) {
             item {
-                DateField(iso = date, onIso = { date = it }, label = "Date", modifier = Modifier.fillMaxWidth())
+                DateField(iso = date, onIso = ::pickDate, label = "Date", modifier = Modifier.fillMaxWidth())
                 if (pastSessions.isNotEmpty()) {
                     val chipDate = remember { java.time.format.DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH) }
                     Row(
@@ -250,7 +325,7 @@ fun StrengthSessionScreen(container: AppContainer, onBack: () -> Unit, openRecor
                             val label = runCatching { LocalDate.parse(session.date).format(chipDate) }.getOrDefault(session.date)
                             FilterChip(
                                 selected = session.date == date,
-                                onClick = { date = session.date },
+                                onClick = { pickDate(session.date) },
                                 label = { Text("$label · ${session.sets} s.") },
                                 modifier = Modifier.heightIn(min = Space.touch),
                             )

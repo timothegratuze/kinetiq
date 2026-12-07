@@ -153,13 +153,15 @@ class BackupManager(
         val settingsApplied = applySettings && backup.settings != null
         if (settingsApplied) {
             // Un fichier reçu ne peut pas rediriger la clé IA vers un autre serveur, réactiver le Token Plan ni changer
-            // la région COROS (ce qui couperait la session).
+            // la région COROS (ce qui couperait la session). Il ne vaut pas non plus accord d'envoi des données.
             settings.update { current ->
                 backup.settings!!.copy(
                     llmBaseUrl = current.llmBaseUrl,
                     fallbackBaseUrl = current.fallbackBaseUrl,
                     allowTokenPlan = current.allowTokenPlan,
                     corosRegion = current.corosRegion,
+                    aiConsent = current.aiConsent,
+                    autoAi = current.autoAi,
                 )
             }
         }

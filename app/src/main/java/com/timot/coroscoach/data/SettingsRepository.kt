@@ -71,6 +71,13 @@ data class Settings(
     val missedEnabled: Boolean = true,
     /** Discussions : noms des outils et ligne modèle / jetons sous chaque réponse (pour le développement). */
     val showTechDetails: Boolean = false,
+    /**
+     * Envoi des données au fournisseur d'IA accepté par l'athlète (écran « Données envoyées ») : sans lui, aucun appel
+     * au coach ne part.
+     */
+    val aiConsent: Boolean = false,
+    /** Analyses du coach en tâche de fond (check-in, débrief, bilans, semaine, briefing) : à activer explicitement. */
+    val autoAi: Boolean = false,
     /** Heure habituelle de début des séances, en semaine et le week-end. */
     val keySlotWeekdayHour: Int = 18,
     val keySlotWeekendHour: Int = 9,
@@ -161,6 +168,8 @@ class SettingsRepository(context: Context) {
             prefs[K.keyWeatherEnabled] = s.keyWeatherEnabled
             prefs[K.missedEnabled] = s.missedEnabled
             prefs[K.showTechDetails] = s.showTechDetails
+            prefs[K.aiConsent] = s.aiConsent
+            prefs[K.autoAi] = s.autoAi
             prefs[K.keySlotWeekdayHour] = s.keySlotWeekdayHour
             prefs[K.keySlotWeekendHour] = s.keySlotWeekendHour
             prefs[K.strengthPriority] = s.strengthPriority
@@ -215,6 +224,8 @@ class SettingsRepository(context: Context) {
             keyWeatherEnabled = this[K.keyWeatherEnabled] ?: d.keyWeatherEnabled,
             missedEnabled = this[K.missedEnabled] ?: d.missedEnabled,
             showTechDetails = this[K.showTechDetails] ?: d.showTechDetails,
+            aiConsent = this[K.aiConsent] ?: d.aiConsent,
+            autoAi = this[K.autoAi] ?: d.autoAi,
             keySlotWeekdayHour = this[K.keySlotWeekdayHour] ?: d.keySlotWeekdayHour,
             keySlotWeekendHour = this[K.keySlotWeekendHour] ?: d.keySlotWeekendHour,
             strengthPriority = this[K.strengthPriority] ?: d.strengthPriority,
@@ -267,6 +278,8 @@ class SettingsRepository(context: Context) {
         val keyWeatherEnabled = booleanPreferencesKey("key_weather_enabled")
         val missedEnabled = booleanPreferencesKey("missed_session_enabled")
         val showTechDetails = booleanPreferencesKey("show_tech_details")
+        val aiConsent = booleanPreferencesKey("ai_consent")
+        val autoAi = booleanPreferencesKey("auto_ai")
         val keySlotWeekdayHour = intPreferencesKey("key_slot_weekday_hour")
         val keySlotWeekendHour = intPreferencesKey("key_slot_weekend_hour")
         val strengthPriority = stringPreferencesKey("strength_priority")

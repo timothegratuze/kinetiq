@@ -28,6 +28,20 @@ class StrengthSessionFormTest {
     }
 
     @Test
+    fun `saisie en cours gardee, aller-retour sans perte`() {
+        val forms = listOf(
+            ExerciseForm("Squat", listOf(SetForm("5", "100", 8.5), SetForm("", "102,5", null))),
+            ExerciseForm("", emptyList()),
+            ExerciseForm("Soulevé de terre", listOf(SetForm("3", "", 9.0))),
+        )
+        assertEquals(forms, unflatten(flatten(forms)))
+        assertEquals(emptyList<ExerciseForm>(), unflatten(flatten(emptyList())))
+        // Liste tronquée : on s'arrête au dernier exercice complet, sans exception.
+        assertEquals(forms.take(1), unflatten(flatten(forms).take(9)))
+        assertEquals(forms.take(2), unflatten(flatten(forms).take(13)))
+    }
+
+    @Test
     fun `valeurs illisibles signalees`() {
         val (rows, problem) = toRows(listOf(ExerciseForm("Squat", listOf(SetForm("5", "100,5", null), SetForm("", "100", null)))))
         assertNull(rows)

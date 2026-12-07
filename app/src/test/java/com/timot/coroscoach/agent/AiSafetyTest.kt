@@ -63,15 +63,26 @@ class AiSafetyTest {
         assertFalse(clean, clean.contains(Prompts.DIGEST_PREFIX))
     }
 
+    /** Mémoire : écrite sans validation, donc plafonnée. Profil : validé d'un tap (carte), plafonné à l'écriture. */
     @Test
-    fun `memoire et profil plafonnes, ecrits sans validation`() = runBlocking {
+    fun `memoire et profil plafonnes`() = runBlocking {
         val tools = LocalTools(db) { "snap" }
         val long = "x".repeat(LocalTools.MEMORY_NOTE_MAX + 1)
         val refused = tools.execute(LocalTools.REMEMBER, buildJsonObject { put("note", long) })
         assertTrue(refused, refused.startsWith("Erreur : note trop longue"))
         assertTrue(db.memories().all().isEmpty())
-        tools.execute(LocalTools.UPDATE_PROFILE, buildJsonObject { put("notes", JsonPrimitive("y".repeat(2_000))) })
+        // L'aperçu de la carte montre la valeur plafonnée, celle qui sera écrite.
+        val long2 = buildJsonObject { put("notes", JsonPrimitive("y".repeat(2_000))) }
+        val card = tools.preview(LocalTools.UPDATE_PROFILE, long2) as LocalTools.Preview.Card
+        assertEquals("Autres informations durables : " + "y".repeat(LocalTools.PROFILE_FIELD_MAX), card.after)
+        assertTrue(db.profile().get() == null)
+        tools.execute(LocalTools.UPDATE_PROFILE, long2)
         assertEquals(LocalTools.PROFILE_FIELD_MAX, db.profile().get()!!.notes.length)
+    }
+
+    @Test
+    fun `profil et charpente passent par une carte a valider`() {
+        assertEquals(setOf(LocalTools.UPDATE_PROFILE, LocalTools.BUILD_FRAME), LocalTools.NEEDS_APPROVAL)
     }
 
     @Test

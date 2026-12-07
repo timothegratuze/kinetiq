@@ -74,6 +74,7 @@ class PlanGuard(private val db: CoachDatabase, private val coros: CorosTools, pr
                 tl = tl[a.labelId],
             ) to a.durationSeconds
         }
+        val history = db.metrics().activitiesBetween(today.minusDays(PlanRules.RETURN_HISTORY_DAYS).toString(), today.toString())
         val month = today.minusDays(28)
         val recentRuns = done.filter { (d, s) -> d.run && !d.date.isBefore(month) && d.date.isBefore(today) && d.km > 0 && (s ?: 0) > 0 }
         val runPace = recentRuns.takeIf { it.isNotEmpty() }?.let { r -> r.sumOf { it.second ?: 0 } / r.sumOf { it.first.km } }
@@ -90,6 +91,9 @@ class PlanGuard(private val db: CoachDatabase, private val coros: CorosTools, pr
             runPaceSec = runPace,
             tlPerMin = tlPerMin,
             chronicTl = chronic,
+            // Reprise : référence de sortie longue cherchée plus loin que les 30 jours des autres règles.
+            longRun90Km = longestRun(history, today),
+            activitiesKnown = history.isNotEmpty(),
             frame = db.frames().active()?.let { db.frames().weeks(it.id) }.orEmpty(),
             paces = FrameFlow.paces(db, today),
             // Muscu faite : séance clé sur des jambes chargées signalée ; illisible, la règle se tait.
@@ -104,3 +108,8 @@ class PlanGuard(private val db: CoachDatabase, private val coros: CorosTools, pr
         const val LIBRARY_TOOL = "queryWorkoutLibrary"
     }
 }
+
+/** Plus longue course (km) du journal d'activités avant [today] ; null sans course mesurée. */
+internal fun longestRun(activities: List<com.timot.coroscoach.data.db.ActivityLogEntity>, today: LocalDate): Double? =
+    activities.filter { DashboardStats.category(it.sport) == DashboardStats.SportCategory.RUN && it.date < today.toString() }
+        .maxOfOrNull { it.distanceKm ?: 0.0 }?.takeIf { it > 0 }

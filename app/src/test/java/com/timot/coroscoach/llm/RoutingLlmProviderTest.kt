@@ -242,6 +242,70 @@ class RoutingLlmProviderTest {
         }
     }
 
+    /** Gemini : modèle léger inconnu (404), modèle principal en panne (503 à chaque essai) ; MiMo répond. */
+    private fun lightRefusedMainDown(fallback: LlmEndpoint?, calls: Calls): RoutingLlmProvider {
+        val engine = MockEngine { request ->
+            val model = Json.parseToJsonElement(String(request.body.toByteArray())).jsonObject["model"]!!.jsonPrimitive.content
+            calls.hosts += request.url.host
+            calls.models += model
+            val json = headersOf(HttpHeaders.ContentType, "application/json")
+            when {
+                !request.url.host.startsWith("generativelanguage") -> respond(ok("réponse de ${request.url.host}"), HttpStatusCode.OK, json)
+                model == geminiModels.light -> respond("""{"error":{"code":404,"message":"model not found"}}""", HttpStatusCode.NotFound, json)
+                else -> respond("""{"error":{"message":"backend error"}}""", HttpStatusCode.ServiceUnavailable, json)
+            }
+        }
+        return RoutingLlmProvider(OpenAiCompatClient(HttpClient(engine)), config = { RoutingConfig(gemini, geminiModels, fallback, mimoModels) }, clock = { 0L })
+    }
+
+    @Test
+    fun `modele leger refuse puis principal en panne, bascule sur le secours`() = kotlinx.coroutines.test.runTest {
+        val calls = Calls()
+        val p = lightRefusedMainDown(mimo, calls)
+        val r = p.chat(ModelTier.LIGHT, listOf(Msg.user("check-in")), emptyList())
+        assertTrue(r.fallback)
+        // Léger refusé une fois, principal essayé trois fois (503 persistant), puis le secours.
+        assertEquals(listOf(geminiModels.light) + List(3) { geminiModels.main } + mimoModels.light, calls.models)
+        assertEquals("api.xiaomimimo.com", calls.hosts.last())
+        // Panne : Gemini mis de côté quelques minutes, pas une heure.
+        assertEquals(RoutingLlmProvider.OUTAGE_BLOCK_MS, p.primaryBlock.value!!.until)
+    }
+
+    @Test
+    fun `modele leger refuse puis principal en panne, sans secours l'erreur remonte sans bloquer`() = kotlinx.coroutines.test.runTest {
+        val calls = Calls()
+        val p = lightRefusedMainDown(null, calls)
+        try {
+            p.chat(ModelTier.LIGHT, listOf(Msg.user("check-in")), emptyList())
+            fail("attendu : LlmServerException")
+        } catch (e: LlmServerException) {
+            assertEquals(503, e.status)
+        }
+        assertEquals(null, p.primaryBlock.value)
+    }
+
+    @Test
+    fun `sans accord d'envoi des donnees, aucun appel ne part`() = runBlocking {
+        val calls = Calls()
+        val engine = MockEngine { request ->
+            calls.hosts += request.url.host
+            respond(ok("ne doit pas partir"), HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+        }
+        val p = RoutingLlmProvider(
+            OpenAiCompatClient(HttpClient(engine)),
+            config = { RoutingConfig(gemini, geminiModels, mimo, mimoModels, consent = false) },
+        )
+        try {
+            p.chat(ModelTier.MAIN, listOf(Msg.user("bonjour")), emptyList())
+            fail("attendu : refus faute d'accord")
+        } catch (e: LlmException) {
+            assertEquals(RoutingLlmProvider.CONSENT_MISSING, e.message)
+        }
+        // Ni le fournisseur principal ni le secours n'ont été contactés.
+        assertEquals(emptyList<String>(), calls.hosts)
+        assertEquals(null, p.primaryBlock.value)
+    }
+
     @Test
     fun `une cle Token Plan est refusee`() {
         assertTrue(RoutingLlmProvider.isForbiddenKey("tp-abc123"))

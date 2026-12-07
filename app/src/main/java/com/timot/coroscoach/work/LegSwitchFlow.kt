@@ -12,6 +12,7 @@ import com.timot.coroscoach.agent.SnapshotSection
 import com.timot.coroscoach.agent.SwapPlanner
 import com.timot.coroscoach.agent.Wellbeing
 import com.timot.coroscoach.data.db.AgendaConflictEntity
+import com.timot.coroscoach.data.db.Feeling
 import com.timot.coroscoach.data.db.MessageEntity
 import com.timot.coroscoach.data.db.PendingActionEntity
 import com.timot.coroscoach.data.db.Role
@@ -35,6 +36,9 @@ object LegSwitchFlow {
 
         /** Course prévue ce jour-là (non écartée) : aucune commutation. */
         data object RaceDay : Result
+
+        /** Douleur ou ressenti négatif déclaré aujourd'hui : le coach d'abord, aucune commutation automatique. */
+        data object Unwell : Result
 
         data class AlreadyProposed(val key: String) : Result
 
@@ -63,6 +67,9 @@ object LegSwitchFlow {
     ): Result {
         val db = container.db
         if (db.races().on(date.toString()) != null) return Result.RaceDay
+        // Douleur ou ressenti négatif au journal du jour : déplacer la séance ne répond pas à ce signal, le check-in
+        // le confie au coach (CheckInDecision).
+        if (db.wellness().get(today.toString())?.let { it.pain || it.feeling == Feeling.BAD } == true) return Result.Unwell
         val ahead = ChronoUnit.DAYS.between(today, date).toInt().coerceAtLeast(0)
         val text = scheduleText ?: container.snapshot.fetch(SnapshotSection.SCHEDULE, DateWindow(0, ahead + LegSwitch.WINDOW_DAYS.toInt()))
             ?: return Result.NoSchedule

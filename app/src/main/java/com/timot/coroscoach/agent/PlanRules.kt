@@ -15,6 +15,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import kotlin.math.max
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -99,6 +100,10 @@ object PlanRules {
         val tlPerMin: Double? = null,
         /** Charge COROS hebdo moyenne des 4 dernières semaines. */
         val chronicTl: Double? = null,
+        /** Plus longue sortie (km) des [RETURN_HISTORY_DAYS] jours avant aujourd'hui ; null sans aucune course. */
+        val longRun90Km: Double? = null,
+        /** Faux quand le journal d'activités est vide sur cette période : rien n'a peut-être encore été lu dans COROS. */
+        val activitiesKnown: Boolean = true,
         /** Semaines de la charpente active. */
         val frame: List<com.timot.coroscoach.data.db.FrameWeekEntity> = emptyList(),
         val paces: PaceCalibration.PaceSet? = null,
@@ -122,6 +127,15 @@ object PlanRules {
 
     const val MAX_DAYS_AHEAD = 90L
     const val LONG_RUN_RISE = 1.10
+
+    /** Reprise (aucune course depuis 30 jours) : historique regardé pour retrouver une référence. */
+    const val RETURN_HISTORY_DAYS = 90L
+
+    /** Reprise : part de la plus longue sortie de l'historique à ne pas dépasser. */
+    const val RETURN_LONG_SHARE = 0.5
+
+    /** Reprise sans aucune course dans l'historique : sortie plafonnée à cette distance. */
+    const val RETURN_LONG_KM = 8.0
     const val VOLUME_HARD = 1.20
     const val VOLUME_SOFT = 1.10
 
@@ -722,6 +736,23 @@ object PlanRules {
                     "Sortie de ${km.fr(1)} km : plus de 10 % au-dessus de la plus longue des 30 derniers jours (${longest.fr(1)} km), " +
                         "le pic le plus lié aux blessures (Frandsen 2025). Reste sous ${(longest * LONG_RUN_RISE).fr(1)} km.",
                 )
+            }
+        } else if (km != null && km > replacedKm && f.done.none { it.run && it.km > 0 && !it.date.isBefore(f.today.minusDays(30)) && it.date.isBefore(f.today) }) {
+            // Reprise : aucune course dans les 30 jours avant aujourd'hui, la règle des 10 % n'a plus de référence
+            // (à ne pas confondre avec une séance lointaine dont la fenêtre de 30 jours est encore vide). Plafond à la
+            // moitié de la plus longue sortie des 90 derniers jours, ou fixe quand l'historique est vide.
+            val history = f.longRun90Km?.takeIf { it > 0 }
+            // Le plafond vaut pour aujourd'hui ; une séance plus lointaine suit la règle des 10 % par semaine d'ici là,
+            // pour qu'un plan progressif écrit d'avance ne soit pas bloqué semaine après semaine.
+            val weeks = (java.time.temporal.ChronoUnit.DAYS.between(f.today, date) / 7).toInt()
+            val cap = (history?.let { it * RETURN_LONG_SHARE } ?: RETURN_LONG_KM) * LONG_RUN_RISE.pow(weeks)
+            if (km > cap) {
+                val why = if (history != null) "la moitié de la plus longue sortie des $RETURN_HISTORY_DAYS derniers jours, ${history.fr(1)} km"
+                else "aucune course sur les $RETURN_HISTORY_DAYS derniers jours"
+                val later = if (weeks > 0) ", +10 % par semaine d'ici là" else ""
+                val text = "Sortie de ${km.fr(1)} km sans course depuis 30 jours : en reprise, reste sous ${cap.fr(1)} km ($why$later)."
+                // Journal d'activités vide : l'historique n'a peut-être jamais été lu, on signale sans bloquer.
+                out += if (history == null && !f.activitiesKnown) soft("$text Aucune activité connue de l'app : plafond à confirmer une fois COROS lu.") else hard(text)
             }
         }
 

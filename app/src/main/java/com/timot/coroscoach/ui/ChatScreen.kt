@@ -3,7 +3,9 @@ package com.timot.coroscoach.ui
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import com.timot.coroscoach.agent.ActionSummary
+import com.timot.coroscoach.agent.LocalTools
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -134,7 +136,14 @@ internal fun buildItems(messages: List<MessageEntity>, actions: List<PendingActi
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun ChatScreen(container: AppContainer, conversationId: Long, onBack: () -> Unit, initialDraft: String? = null) {
+fun ChatScreen(
+    container: AppContainer,
+    conversationId: Long,
+    onBack: () -> Unit,
+    initialDraft: String? = null,
+    /** Écran « Données envoyées » : sans accord d'envoi, le coach ne répond pas. */
+    openData: () -> Unit = {},
+) {
     // Flux Room créés une fois par discussion (pas une nouvelle requête à chaque recomposition).
     val conversation by remember(conversationId) { container.db.conversations().observe(conversationId) }.collectAsStateWithLifecycle(null)
     val messages by remember(conversationId) { container.db.messages().observe(conversationId) }.collectAsStateWithLifecycle(emptyList())
@@ -275,6 +284,18 @@ fun ChatScreen(container: AppContainer, conversationId: Long, onBack: () -> Unit
                     }
                 }
             }
+            // Accord d'envoi des données absent : rien ne partirait, dit avant que l'athlète écrive pour rien.
+            val consentMissing = settings?.aiConsent == false
+            if (consentMissing) {
+                Column(Modifier.fillMaxWidth().padding(start = Space.l, end = Space.l, top = Space.s)) {
+                    Text(
+                        "Le coach ne peut pas répondre : tu n'as pas accepté l'envoi de tes données au fournisseur d'IA.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TextButton(onClick = openData, modifier = Modifier.heightIn(min = Space.touch)) { Text("Voir « Données envoyées »") }
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().padding(Space.m),
                 verticalAlignment = Alignment.CenterVertically,
@@ -287,7 +308,7 @@ fun ChatScreen(container: AppContainer, conversationId: Long, onBack: () -> Unit
                     maxLines = 5,
                 )
                 IconButton(
-                    enabled = input.isNotBlank() && !busy,
+                    enabled = input.isNotBlank() && !busy && !consentMissing,
                     onClick = {
                         follow = true
                         container.runner.send(conversationId, input.trim())
@@ -347,10 +368,12 @@ private fun MessageBubble(message: MessageEntity, showModel: Boolean, onRetry: (
                     MarkdownText(text, Modifier.padding(Space.m))
                 }
             }
-            // Modèle ayant répondu (routage léger / principal / approfondi, ou secours MiMo).
-            message.model?.takeIf { showModel }?.let {
+            // Modèle ayant répondu (routage léger / principal / approfondi, ou secours MiMo). Le secours est toujours
+            // signalé, même sans les détails techniques : les données sont parties chez un autre fournisseur.
+            val viaFallback = message.model?.contains("(secours)") == true
+            message.model?.takeIf { showModel || viaFallback }?.let {
                 Text(
-                    "via $it",
+                    if (showModel) "via $it" else "Réponse du fournisseur de secours (${it.substringBefore(" · ")})",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = Space.s, top = Space.xxs),
@@ -385,12 +408,14 @@ private fun ActionCard(
 ) {
     // Lu dans les arguments réels de l'outil : c'est ce qui sera exécuté, quoi que dise le résumé.
     val real = remember(action.id) { ActionSummary.lines(action.toolName, action.argumentsJson, action.title) }
+    // Écriture dans l'app (profil, charpente) plutôt que dans COROS : mêmes boutons, libellés propres.
+    val local = action.toolName in LocalTools.NEEDS_APPROVAL
     // Outil sans lecture en clair : le détail s'ouvre d'office, pour ne pas décider à l'aveugle.
     var showDetails by rememberSaveable(action.id) { mutableStateOf(real.isEmpty()) }
     val (statusLabel, statusColor) = when (action.status) {
         ActionStatus.PENDING -> "À valider" to MaterialTheme.colorScheme.tertiary
-        ActionStatus.EXECUTING -> "Envoi à COROS…" to MaterialTheme.colorScheme.secondary
-        ActionStatus.EXECUTED -> "Appliqué dans COROS ✓" to MaterialTheme.colorScheme.primary
+        ActionStatus.EXECUTING -> (if (local) "Application…" else "Envoi à COROS…") to MaterialTheme.colorScheme.secondary
+        ActionStatus.EXECUTED -> (if (local) "Appliqué ✓" else "Appliqué dans COROS ✓") to MaterialTheme.colorScheme.primary
         ActionStatus.REJECTED -> "Refusé" to MaterialTheme.colorScheme.onSurfaceVariant
         ActionStatus.UNKNOWN -> "Issue inconnue" to MaterialTheme.colorScheme.error
         else -> "Échec" to MaterialTheme.colorScheme.error
@@ -407,9 +432,18 @@ private fun ActionCard(
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHighest, KShapes.field).padding(Space.m),
                     verticalArrangement = Arrangement.spacedBy(Space.xxs),
                 ) {
-                    Text("CE QUI PART VERS COROS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        if (local) "CE QUI CHANGE DANS L'APP" else "CE QUI PART VERS COROS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                     Text(real.first(), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                     real.drop(1).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (local) {
+                        // Avant / après calculés par l'app, pas rédigés par le coach : lisibles sans ouvrir le détail.
+                        action.before?.let { LabeledText("Avant", it) }
+                        action.after?.let { LabeledText("Après", it) }
+                    }
                 }
             }
             action.replacesLabel?.let { LabeledText("À supprimer à la main dans COROS une fois validée", it) }
@@ -429,7 +463,7 @@ private fun ActionCard(
             }
             when (action.status) {
                 ActionStatus.PENDING -> FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    Button(onClick = onApprove, enabled = enabled) { Text("Envoyer à COROS") }
+                    Button(onClick = onApprove, enabled = enabled) { Text(if (local) "Appliquer" else "Envoyer à COROS") }
                     OutlinedButton(onClick = onReject, enabled = enabled) { Text("Refuser") }
                 }
                 ActionStatus.FAILED -> TextButton(onClick = onApprove, enabled = enabled) { Text("Réessayer") }
@@ -448,12 +482,15 @@ private fun ActionCard(
             }
             TextButton(onClick = { showDetails = !showDetails }) { Text(if (showDetails) "Masquer le détail" else "Voir le détail") }
             if (showDetails) {
-                if (action.before != null || action.after != null || action.reason != null) {
-                    Text("Résumé du coach", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                // Écriture dans l'app : l'avant / après est déjà affiché plus haut, et il ne vient pas du coach.
+                if (!local) {
+                    if (action.before != null || action.after != null || action.reason != null) {
+                        Text("Résumé du coach", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    action.before?.let { LabeledText("Avant", it) }
+                    action.after?.let { LabeledText("Après", it) }
+                    action.reason?.let { LabeledText("Pourquoi", it) }
                 }
-                action.before?.let { LabeledText("Avant", it) }
-                action.after?.let { LabeledText("Après", it) }
-                action.reason?.let { LabeledText("Pourquoi", it) }
                 Text("Arguments complets", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 SelectionContainer {
                     Text(

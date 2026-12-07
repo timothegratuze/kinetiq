@@ -178,6 +178,7 @@ fun CoachNavHost(container: AppContainer, deepLink: MutableStateFlow<String?>) {
                     pull,
                     openChat = { nav.navigate("chat/$it") },
                     openSettings = { nav.navigate("settings") },
+                    openData = { nav.navigate("data") { launchSingleTop = true } },
                     openJournal = { nav.navigate("journal") },
                     openDebrief = { nav.navigate("debrief/$it") },
                     openStrength = { nav.navigate("strength?date=$it") },
@@ -203,6 +204,7 @@ fun CoachNavHost(container: AppContainer, deepLink: MutableStateFlow<String?>) {
                     onBack = { nav.popBackStack() },
                     // Le lanceur laisse la place à la discussion : « retour » ramène à l'accueil.
                     onStarted = { id -> nav.navigate("chat/$id") { popUpTo("conversations") } },
+                    openData = { nav.navigate("data") { launchSingleTop = true } },
                 )
             }
             composable(
@@ -217,6 +219,7 @@ fun CoachNavHost(container: AppContainer, deepLink: MutableStateFlow<String?>) {
                     conversationId = entry.arguments!!.getLong("id"),
                     onBack = { nav.popBackStack() },
                     initialDraft = entry.arguments?.getString("draft"),
+                    openData = { nav.navigate("data") { launchSingleTop = true } },
                 )
             }
             composable("plan") {
@@ -271,6 +274,7 @@ fun CoachNavHost(container: AppContainer, deepLink: MutableStateFlow<String?>) {
             }
             composable("settings") { SettingsScreen(container, openDebug = { nav.navigate("debug") }, onBack = { nav.popBackStack() }) }
             composable("debug") { DebugScreen(container, onBack = { nav.popBackStack() }) }
+            composable("data") { DataSentScreen(container, onBack = { nav.popBackStack() }) }
             composable("debrief/{labelId}") { entry ->
                 DebriefScreen(
                     container,

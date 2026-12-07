@@ -92,10 +92,17 @@ object StrengthParser {
     const val SPORT_TYPE = "402"
 
     /** À incrémenter quand le calcul change : les séances en cache d'une version antérieure sont relues. */
-    const val VERSION = 5
+    const val VERSION = 6
 
-    /** 1RM estimé (Epley) d'une série ; au-delà de 15 répétitions l'estimation n'a plus de sens. */
-    fun e1rm(weightKg: Double, reps: Int): Double = if (weightKg <= 0 || reps !in 1..15) 0.0 else weightKg * (1 + reps / 30.0)
+    /**
+     * 1RM estimé (Epley) d'une série ; au-delà de 15 répétitions l'estimation n'a plus de sens. Une seule répétition :
+     * la charge levée est le 1RM (Epley y ajouterait 3,3 %).
+     */
+    fun e1rm(weightKg: Double, reps: Int): Double = when {
+        weightKg <= 0 || reps !in 1..15 -> 0.0
+        reps == 1 -> weightKg
+        else -> weightKg * (1 + reps / 30.0)
+    }
     private val GENERIC = setOf("", "whole body")
     private val json = Json { ignoreUnknownKeys = true }
     private val LIST = ListSerializer(ExerciseVolume.serializer())

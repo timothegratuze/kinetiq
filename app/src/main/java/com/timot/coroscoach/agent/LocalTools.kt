@@ -112,7 +112,8 @@ class LocalTools(
     fun definitions(): List<JsonObject> = listOf(
         Msg.functionTool(
             UPDATE_PROFILE,
-            "Met à jour le profil athlète. Seuls les champs fournis sont remplacés ; fournis la valeur complète du champ.",
+            "Propose une mise à jour du profil athlète : rien n'est écrit avant que l'athlète valide la carte (avant / après). " +
+                "Seuls les champs fournis sont remplacés ; fournis la valeur complète du champ, et regroupe les champs dans un seul appel.",
             buildJsonObject {
                 put("type", "object")
                 putJsonObject("properties") {
@@ -372,10 +373,10 @@ class LocalTools(
         ),
         Msg.functionTool(
             BUILD_FRAME,
-            "Calcule et enregistre la charpente de la préparation (calcul de l'app, jamais le tien) selon le modèle de la " +
+            "Calcule la charpente de la préparation (calcul de l'app, jamais le tien) et la propose à l'athlète, selon le modèle de la " +
                 "distance (5 km, 10 km, semi, marathon) et ce qui a été fait : phases, volume de course par semaine, plafond de " +
                 "sortie longue, séances clés, semaines allégées, affûtage, courses B et C. Par défaut pour la prochaine course A ; " +
-                "remplace la charpente active. Renvoie toutes les semaines, à présenter à l'athlète.",
+                "elle ne remplace la charpente active qu'après validation de la carte. Renvoie toutes les semaines (aperçu), à présenter à l'athlète.",
             buildJsonObject {
                 put("type", "object")
                 putJsonObject("properties") {
@@ -429,6 +430,117 @@ class LocalTools(
         ADJUST_WEEK -> if (result.startsWith("Cibles ajustées")) result.substringBefore(". Les séances").trimEnd('.') + "." else null
         BUILD_FRAME -> if (result.startsWith("Charpente enregistrée")) result.lineSequence().first().replace(" (onglet Plan)", "") else null
         else -> null
+    }
+
+    /** Aperçu d'un outil à valider ([NEEDS_APPROVAL]) : ce que la carte montre à l'athlète, sans rien écrire. */
+    sealed interface Preview {
+        /** Rien à proposer (erreur, ou rien à changer) : [text] est renvoyé tel quel au modèle. */
+        data class None(val text: String) : Preview
+
+        /** [before] et [after] sont calculés par l'app, pas rédigés par le modèle ; [detail] complète sa réponse. */
+        data class Card(val title: String, val before: String, val after: String, val detail: String = "") : Preview
+    }
+
+    /** Ce que [execute] ferait pour [name], sans l'écrire : avant / après pour la carte à valider. */
+    suspend fun preview(name: String, args: JsonObject): Preview = when (name) {
+        UPDATE_PROFILE -> {
+            val current = db.profile().get() ?: AthleteProfileEntity()
+            // Mêmes valeurs que l'écriture (champ plafonné) ; un champ inchangé n'apparaît pas sur la carte.
+            val changes = profileFields.keys.mapNotNull { key ->
+                val new = (args[key] as? JsonPrimitive)?.contentOrNull?.take(PROFILE_FIELD_MAX) ?: return@mapNotNull null
+                val old = profileValue(current, key)
+                if (new == old) null else Triple(profileFields.getValue(key).substringBefore(" ("), old, new)
+            }
+            // Même refus qu'à l'écriture, mais avant la carte : un champ en liste ou en objet n'est pas appliqué au tap.
+            val malformed = profileFields.keys.firstOrNull { args[it] != null && args[it] !is JsonPrimitive }
+            if (malformed != null) {
+                Preview.None("Erreur : le champ $malformed doit être un texte.")
+            } else if (changes.isEmpty()) {
+                Preview.None("Profil déjà à jour : aucune modification à valider.")
+            } else {
+                Preview.Card(
+                    title = "Profil : " + changes.joinToString(", ") { it.first },
+                    before = changes.joinToString("\n") { "${it.first} : ${it.second.ifBlank { "(vide)" }}" },
+                    after = changes.joinToString("\n") { "${it.first} : ${it.third.ifBlank { "(vide)" }}" },
+                )
+            }
+        }
+        BUILD_FRAME -> {
+            val today = LocalDate.now()
+            when (val request = frameRequest(args, today)) {
+                is FrameRequest.Refused -> Preview.None(request.text)
+                is FrameRequest.Ready -> runCatchingCancellable { FrameFlow.plan(db, request.race, request.runDays, today) }.fold(
+                    onSuccess = { (frame, weeks) ->
+                        val active = db.frames().active()
+                        Preview.Card(
+                            title = "Nouvelle charpente : " + FrameText.title(frame, weeks.size),
+                            before = active?.let { "Charpente active : ${FrameText.title(it, db.frames().weeks(it.id).size)} (archivée si tu valides)" }
+                                ?: "Aucune charpente active",
+                            after = "${FrameText.title(frame, weeks.size)}, ${frame.runDays} jours de course, " +
+                                "volume de départ ${frame.baseKm.fr(1)} km, pic ${frame.peakKm.fr(1)} km",
+                            detail = frameText(frame, weeks),
+                        )
+                    },
+                    onFailure = { Preview.None("Erreur : ${it.message}") },
+                )
+            }
+        }
+        else -> Preview.None("Erreur : $name ne passe pas par une carte à valider.")
+    }
+
+    /** Vrai si [result], renvoyé par [execute] pour un outil à valider, dit que l'écriture a eu lieu. */
+    fun applied(name: String, result: String): Boolean = when (name) {
+        UPDATE_PROFILE -> result.startsWith("Profil mis à jour")
+        BUILD_FRAME -> result.startsWith("Charpente enregistrée")
+        else -> false
+    }
+
+    private fun profileValue(p: AthleteProfileEntity, key: String): String = when (key) {
+        "goals" -> p.goals
+        "target_race" -> p.targetRace
+        "target_date" -> p.targetDate
+        "level" -> p.level
+        "weekly_volume" -> p.weeklyVolume
+        "availability" -> p.availability
+        "injuries" -> p.injuries
+        "preferences" -> p.preferences
+        "zones" -> p.zones
+        "notes" -> p.notes
+        else -> ""
+    }
+
+    private sealed interface FrameRequest {
+        data class Refused(val text: String) : FrameRequest
+
+        /** [race] null : base de 4 semaines. */
+        data class Ready(val race: RaceEntity?, val runDays: Int) : FrameRequest
+    }
+
+    /** Demande de charpente lue dans [args] : course visée et jours de course, ou la raison du refus. */
+    private suspend fun frameRequest(args: JsonObject, today: LocalDate): FrameRequest {
+        val runDays = args["run_days"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toInt()
+        val raceId = args["race_id"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong()
+        val base = args["base"]?.jsonPrimitive?.contentOrNull == "true"
+        val race = when {
+            base -> null
+            raceId != null -> db.races().get(raceId)
+            else -> RaceLabels.nextTarget(db.races().all(), today)
+        }
+        return when {
+            runDays == null -> FrameRequest.Refused("Erreur : run_days requis (jours de course par semaine).")
+            !base && raceId != null && race == null -> FrameRequest.Refused("Erreur : course #$raceId introuvable.")
+            !base && race == null -> FrameRequest.Refused(
+                "Aucune course A à venir : ajoute la course visée (add_race, priorité A) puis rappelle $BUILD_FRAME, ou demande une base (base = true).",
+            )
+            else -> FrameRequest.Ready(race, runDays.coerceIn(2, 7))
+        }
+    }
+
+    /** Charpente en clair : titre, jours de course, volumes, points à signaler, puis toutes les semaines. */
+    private fun frameText(frame: com.timot.coroscoach.data.db.PlanFrameEntity, weeks: List<com.timot.coroscoach.data.db.FrameWeekEntity>): String = buildString {
+        appendLine("${FrameText.title(frame, weeks.size)}, ${frame.runDays} jours de course, volume de départ ${frame.baseKm.fr(1)} km, pic ${frame.peakKm.fr(1)} km.")
+        frame.notes.takeIf { it.isNotBlank() }?.let { appendLine("À signaler : " + it.lines().joinToString(" ")) }
+        append(FrameText.table(weeks))
     }
 
     /** [frozenMemories] : mémoire telle qu'affichée au début du tour (numéros de forget_memory). */
@@ -631,26 +743,10 @@ class LocalTools(
         }
         BUILD_FRAME -> {
             val today = LocalDate.now()
-            val runDays = args["run_days"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toInt()
-            val raceId = args["race_id"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()?.toLong()
-            val base = args["base"]?.jsonPrimitive?.contentOrNull == "true"
-            val race = when {
-                base -> null
-                raceId != null -> db.races().get(raceId)
-                else -> RaceLabels.nextTarget(db.races().all(), today)
-            }
-            when {
-                runDays == null -> "Erreur : run_days requis (jours de course par semaine)."
-                !base && raceId != null && race == null -> "Erreur : course #$raceId introuvable."
-                !base && race == null -> "Aucune course A à venir : ajoute la course visée (add_race, priorité A) puis rappelle $BUILD_FRAME, ou demande une base (base = true)."
-                else -> runCatchingCancellable { FrameFlow.create(db, race, runDays.coerceIn(2, 7), today) }.fold(
-                    onSuccess = { (frame, weeks) ->
-                        buildString {
-                            appendLine("Charpente enregistrée et active (onglet Plan) : ${FrameText.title(frame, weeks.size)}, ${frame.runDays} jours de course, volume de départ ${frame.baseKm.fr(1)} km, pic ${frame.peakKm.fr(1)} km.")
-                            frame.notes.takeIf { it.isNotBlank() }?.let { appendLine("À signaler : " + it.lines().joinToString(" ")) }
-                            append(FrameText.table(weeks))
-                        }
-                    },
+            when (val request = frameRequest(args, today)) {
+                is FrameRequest.Refused -> request.text
+                is FrameRequest.Ready -> runCatchingCancellable { FrameFlow.create(db, request.race, request.runDays, today) }.fold(
+                    onSuccess = { (frame, weeks) -> "Charpente enregistrée et active (onglet Plan) : " + frameText(frame, weeks) },
                     onFailure = { "Erreur : ${it.message}" },
                 )
             }
@@ -748,6 +844,12 @@ class LocalTools(
         const val GET_RUNNING_FORM = "get_running_form"
         const val FIND_RACES = "find_past_races"
         const val BUILD_FRAME = "build_frame"
+
+        /**
+         * Outils locaux qui ne s'exécutent qu'après validation de l'athlète (carte avant / après, comme une écriture
+         * COROS) : ils remplacent une donnée durable que rien d'autre ne permet de retrouver.
+         */
+        val NEEDS_APPROVAL = setOf(UPDATE_PROFILE, BUILD_FRAME)
         const val ADJUST_WEEK = "adjust_week_targets"
 
         val RACE_SPORTS = listOf(RaceHistory.SPORT_RUN, RaceHistory.SPORT_TRAIL, RaceHistory.SPORT_TRIATHLON, RaceHistory.SPORT_BACKYARD)

@@ -539,4 +539,74 @@ class PlanRulesTest {
         val noRace = facts(planned = planned).copy(frame = listOf(week))
         assertTrue(check(footing, noRace).any { it.level == Level.HARD && it.text.startsWith("Volume de course de la semaine") })
     }
+
+    @Test
+    fun `reprise - sans course depuis 30 jours, sortie plafonnee a la moitie de la plus longue des 90 jours`() {
+        // Dernière course il y a 40 jours : hors des 30 jours, la règle des 10 % n'a plus de référence.
+        val idle = facts(planned = emptyList()).copy(done = listOf(PlanRules.Done(today.minusDays(40), run = true, km = 20.0, key = true)), longRun90Km = 20.0)
+        val long = proposed("20261101", "Sortie longue", easyM(12_000))
+        val v = check(long, idle)
+        assertTrue(v.toString(), v.any {
+            it.level == Level.HARD && it.text == "Sortie de 12,0 km sans course depuis 30 jours : en reprise, reste sous 10,0 km " +
+                "(la moitié de la plus longue sortie des 90 derniers jours, 20,0 km)."
+        })
+        // À la moitié exactement, ou en dessous : rien à redire.
+        assertTrue(check(proposed("20261101", "Footing", easyM(10_000)), idle).none { it.text.contains("en reprise") })
+        assertTrue(check(proposed("20261101", "Footing", easyM(6_000)), idle).none { it.text.contains("en reprise") })
+    }
+
+    @Test
+    fun `reprise - aucune course sur 90 jours, sortie plafonnee a 8 km`() {
+        val never = facts(planned = emptyList()).copy(done = emptyList(), longRun90Km = null)
+        val v = check(proposed("20261101", "Sortie longue", easyM(9_000)), never)
+        assertTrue(v.toString(), v.any {
+            it.level == Level.HARD && it.text == "Sortie de 9,0 km sans course depuis 30 jours : en reprise, reste sous 8,0 km (aucune course sur les 90 derniers jours)."
+        })
+        assertTrue(check(proposed("20261101", "Footing", easyM(8_000)), never).none { it.text.contains("en reprise") })
+    }
+
+    @Test
+    fun `reprise - plafond qui monte de 10 pourcent par semaine pour une seance ecrite d'avance`() {
+        val idle = facts(planned = emptyList()).copy(done = emptyList(), longRun90Km = 20.0)
+        fun inDays(days: Long, m: Int) = proposed(today.plusDays(days).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE), "Sortie longue", easyM(m))
+        // Dans 3 semaines : 10 km × 1,1³ = 13,3 km. 13 km passe, 14 km non.
+        assertTrue(check(inDays(21, 13_000), idle).none { it.text.contains("en reprise") })
+        val v = check(inDays(21, 14_000), idle)
+        assertTrue(v.toString(), v.any { it.level == Level.HARD && it.text.contains("reste sous 13,3 km") && it.text.endsWith(", +10 % par semaine d'ici là).") })
+        // La même sortie cette semaine reste bloquée à 10 km.
+        assertTrue(check(inDays(3, 13_000), idle).any { it.level == Level.HARD && it.text.contains("reste sous 10,0 km") })
+    }
+
+    @Test
+    fun `reprise - journal d'activites vide, plafond signale sans bloquer`() {
+        // Installation récente, COROS jamais lu : « aucune course » n'est pas un fait, seulement une absence de données.
+        val unread = facts(planned = emptyList()).copy(done = emptyList(), longRun90Km = null, activitiesKnown = false)
+        val v = check(proposed("20261101", "Sortie longue", easyM(9_000)), unread)
+        assertTrue(v.toString(), v.none { it.level == Level.HARD && it.text.contains("en reprise") })
+        assertTrue(v.toString(), v.any { it.level == Level.SOFT && it.text.contains("en reprise, reste sous 8,0 km") && it.text.endsWith("plafond à confirmer une fois COROS lu.") })
+    }
+
+    @Test
+    fun `reprise - plus longue course lue dans le journal d'activites, hors aujourd'hui et hors autres sports`() {
+        fun activity(id: String, date: LocalDate, sport: String, km: Double?) =
+            com.timot.coroscoach.data.db.ActivityLogEntity(id, date.toString(), sport, "t", 3000, km)
+        val log = listOf(
+            activity("1", today.minusDays(60), "Outdoor Run", 18.0),
+            activity("2", today.minusDays(45), "Outdoor Run", 12.0),
+            activity("3", today.minusDays(50), "Road Bike", 80.0),
+            activity("4", today, "Outdoor Run", 25.0),
+            activity("5", today.minusDays(40), "Outdoor Run", null),
+        )
+        assertEquals(18.0, longestRun(log, today)!!, 0.0)
+        assertEquals(null, longestRun(log.filter { it.sport == "Road Bike" }, today))
+        assertEquals(null, longestRun(emptyList(), today))
+    }
+
+    @Test
+    fun `reprise - une course recente suffit, pas de plafond de reprise pour une seance lointaine`() {
+        // Course il y a 20 jours, séance proposée dans 25 jours : sa fenêtre de 30 jours est vide, mais l'athlète court.
+        val active = facts(planned = emptyList()).copy(done = listOf(PlanRules.Done(today.minusDays(20), run = true, km = 14.0, key = true)), longRun90Km = 14.0)
+        val far = proposed(today.plusDays(25).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE), "Sortie longue", easyM(15_000))
+        assertTrue(check(far, active).none { it.text.contains("en reprise") })
+    }
 }

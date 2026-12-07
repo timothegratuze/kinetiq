@@ -42,6 +42,20 @@ class OpenAiCompatClientTest {
     }
 
     @Test
+    fun `delai de reprise sous la seconde lu en millisecondes, pas en minutes`() {
+        assertEquals(500L, client.retryAfterMs("Please retry in 500ms."))
+        assertEquals(513L, client.retryAfterMs("Please retry in 513.248715ms."))
+        assertEquals(1L, client.retryAfterMs("Please retry in 250µs."))
+        assertEquals(36_500L, client.retryAfterMs("Please retry in 36.5s."))
+        assertEquals(5 * 60_000L, client.retryAfterMs("Please retry in 5m0s."))
+        assertNull(client.retryAfterMs("Please retry later."))
+        // Le message ne présente pas des millisecondes comme des minutes.
+        val e = client.quotaExhausted(429, """{"error": {"message": "Quota exceeded for metric: x, limit: 15, model: gemini-3.8-flash\nPlease retry in 500ms."}}""")!!
+        assertFalse(e.message, e.message!!.contains("500m"))
+        assertEquals(500L, e.retryAfterMs)
+    }
+
+    @Test
     fun `429 de debit ponctuel reste reessayable`() {
         assertNull(client.quotaExhausted(429, """{"error": {"message": "Resource has been exhausted (e.g. check quota)."}}"""))
         assertNull(client.quotaExhausted(500, freeTier429))

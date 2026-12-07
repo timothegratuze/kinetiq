@@ -156,6 +156,37 @@ class BackgroundFlowsTest {
     }
 
     @Test
+    fun `debrief - analyses automatiques coupees, seul le tap de l'athlete envoie au coach`() = runBlocking {
+        withCoach()
+        container.settings.update { it.copy(aiConsent = true, autoAi = false) }
+        suspend fun fresh() = container.db.debriefs().upsert(
+            ActivityDebriefEntity(
+                labelId = "78", date = today, sport = "Outdoor Run", sportType = "100", title = "Seuil 2 x 15'", stats = "", details = "",
+                keySession = true, status = DebriefStatus.CHOICE, rpe = 7,
+            ),
+        )
+        coros.onLlm = { "Bonne séance." }
+        // Décidée par un réglage : pas d'envoi, la séance est enregistrée seule.
+        fresh()
+        DebriefFlow.decide(app, container, "78", analyze = true)
+        assertEquals(DebriefStatus.LOCAL, container.db.debriefs().get("78")!!.status)
+        assertEquals(0, coros.count("llm"))
+        // Demandée par l'athlète (« Analyse IA ») : l'accord d'envoi suffit.
+        fresh()
+        DebriefFlow.decide(app, container, "78", analyze = true, asked = true)
+        assertEquals(DebriefStatus.COACH, container.db.debriefs().get("78")!!.status)
+        assertTrue(coros.count("llm") >= 1)
+        // Accord retiré : même demandée, rien ne part.
+        container.settings.update { it.copy(aiConsent = false) }
+        fresh()
+        val before = coros.count("llm")
+        DebriefFlow.decide(app, container, "78", analyze = true, asked = true)
+        assertEquals(DebriefStatus.LOCAL, container.db.debriefs().get("78")!!.status)
+        assertEquals(before, coros.count("llm"))
+        container.settings.update { com.timot.coroscoach.data.Settings() }
+    }
+
+    @Test
     fun `debrief arrete pendant le tour du coach, remis a traiter`() = runBlocking {
         withCoach()
         container.db.debriefs().upsert(

@@ -82,7 +82,14 @@ private const val DATE_BLANK = "date"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StarterScreen(container: AppContainer, mode: AgentMode, onBack: () -> Unit, onStarted: (Long) -> Unit) {
+fun StarterScreen(
+    container: AppContainer,
+    mode: AgentMode,
+    onBack: () -> Unit,
+    onStarted: (Long) -> Unit,
+    /** Écran « Données envoyées » : sans accord d'envoi, rien ne part. */
+    openData: () -> Unit = {},
+) {
     val starter = Starters.of(mode) ?: return
     val settings by container.settings.flow.collectAsStateWithLifecycle(null)
     val scope = rememberCoroutineScope()
@@ -209,7 +216,12 @@ fun StarterScreen(container: AppContainer, mode: AgentMode, onBack: () -> Unit, 
             }
             Button(
                 enabled = canSend,
-                onClick = {
+                onClick = onClick@{
+                    // Sans accord d'envoi des données, la demande ne partirait pas : l'écran de l'accord d'abord.
+                    if (settings?.aiConsent == false) {
+                        openData()
+                        return@onClick
+                    }
                     sending = true
                     scope.launch {
                         try {

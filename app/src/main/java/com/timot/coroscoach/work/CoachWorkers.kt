@@ -71,16 +71,20 @@ abstract class CoachRunWorker(context: Context, params: WorkerParameters) : Coro
     abstract val trigger: String
     abstract val notificationTitle: String
 
+    /** Vrai quand l'athlète a lancé lui-même la tâche (bouton) : ce n'est pas un envoi automatique. */
+    protected open val userInitiated: Boolean get() = false
+
     override suspend fun doWork(): Result {
         val log = RunTracker(applicationContext, notificationTitle)
         val container = (applicationContext as CoachApp).container
         val ready = try {
-            container.isReady()
+            // Tâche planifiée : il faut aussi que les analyses automatiques soient activées (« Données envoyées »).
+            container.isReady(background = !userInitiated)
         } catch (e: SecretUnavailableException) {
             // Keystore indisponible : nouvel essai, pas « clé manquante ».
             return log.error(e, runAttemptCount, MAX_ATTEMPTS - 1)
         }
-        if (!ready) return log.skipped("clé API ou COROS manquant")
+        if (!ready) return log.skipped("clé API, accord « Données envoyées » ou COROS manquant")
         return try {
             val conversationId = container.runner.newConversation(mode, trigger, hiddenTrigger = true)
             container.runner.run(conversationId)
@@ -137,6 +141,7 @@ class WeeklyReviewWorker(context: Context, params: WorkerParameters) : CoachRunW
     }
 
     private val manual get() = inputData.getBoolean(KEY_MANUAL, false)
+    override val userInitiated: Boolean get() = manual
 
     companion object {
         /** Lancé à la main (bouton de test) : fait même si le brief l'a déjà fait, et rattaché à rien. */
@@ -835,7 +840,7 @@ object Notifier {
     fun showDebriefLocal(context: Context, debrief: ActivityDebriefEntity, rpe: Int?, missingKey: Boolean, failure: String? = null) {
         val open = DeepLinks.intent(context).putExtra(EXTRA_DEBRIEF, debrief.labelId)
         val text = when {
-            missingKey -> "Ajoute une clé API dans Réglages pour le débrief du coach."
+            missingKey -> "Débrief du coach indisponible : vérifie la clé API et « Données envoyées » dans les Réglages."
             failure != null -> "Débrief du coach indisponible (${failure.take(120)}) : nouvel essai plus tard."
             else -> debrief.stats + (rpe?.let { " · RPE $it/10" } ?: "")
         }
