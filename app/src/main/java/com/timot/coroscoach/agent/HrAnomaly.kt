@@ -2,9 +2,10 @@ package com.timot.coroscoach.agent
 
 import com.timot.coroscoach.data.db.ActivityDetailEntity
 import com.timot.coroscoach.data.db.ActivityLogEntity
-import com.timot.coroscoach.data.db.RaceEntity
 import com.timot.coroscoach.weather.Forecast
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.ceil
@@ -20,11 +21,17 @@ interface HrAnomalyPredictor {
     val isAvailable: Boolean
     val modelInfo: String?
 
+    /** Date ISO (yyyy-MM-dd) de la dernière sortie utilisée pour l'entraînement ; null si non renseignée. */
+    val trainedUntilDate: String? get() = null
+
     /**
-     * Écart-type des résidus de validation du modèle (bpm), exporté par le notebook : échelle des seuils de verdict
-     * ([HrAnomaly.ELEVATED_SIGMA]…). Null ou nul : aucun verdict.
+     * Seuils de résidu (bpm = FC réelle − FC attendue) issus des quantiles empiriques hors échantillon
+     * (p7 pour [HrAnomaly.Verdict.PEAK_FORM], p93 pour [HrAnomaly.Verdict.ELEVATED], p98 pour
+     * [HrAnomaly.Verdict.OVERREACHING]). Null : aucun verdict.
      */
-    val sigmaBpm: Double?
+    val peakFormBpm: Double?
+    val elevatedBpm: Double?
+    val overreachingBpm: Double?
     fun predictHr(input: HrAnomaly.Input): Double?
 }
 
@@ -33,15 +40,6 @@ interface HrAnomalyPredictor {
  * Compare la FC réelle d'une sortie à la FC attendue par [LocalHrAnomalyModel].
  */
 object HrAnomaly {
-    /**
-     * Seuils de verdict, en écarts-types des résidus de validation ([HrAnomalyPredictor.sigmaBpm]) : avec des résidus
-     * à peu près gaussiens, une sortie ordinaire sort « élevée » environ 7 fois sur 100 (autant en « très bonne
-     * efficacité ») et « nettement au-dessus » 2 fois sur 100, quelle que soit la précision du modèle.
-     */
-    const val ELEVATED_SIGMA = 1.5
-    const val OVERREACHING_SIGMA = 2.0
-    const val PEAK_FORM_SIGMA = -1.5
-
     const val MIN_DISTANCE_KM = 2.0
     const val MIN_HR = 90
     const val MAX_HR = 220
@@ -53,10 +51,10 @@ object HrAnomaly {
     private const val MAX_SLOT_HOURS = 6
 
     data class Input(
-        val paceMinKm: Double,
+        val gapPaceMinKm: Double,
         val distanceKm: Double,
-        val elevPerKm: Double = 0.0,
         val tempC: Double = DEFAULT_TEMP_C,
+        val tempKnown: Boolean = false,
         val isRace: Boolean = false,
         val runKm7d: Double = 25.0,
         val runKm28d: Double = 100.0,
@@ -65,7 +63,7 @@ object HrAnomaly {
 
     enum class Verdict { PEAK_FORM, NORMAL, ELEVATED, OVERREACHING }
 
-    /** [caveats] : entrées du modèle supposées faute de mesure (température, dénivelé), reprises dans [summary]. */
+    /** [caveats] : entrées du modèle supposées faute de mesure (allure ajustée, température, heure), reprises dans [summary]. */
     data class Assessment(
         val expectedHr: Double,
         val actualHr: Int,
@@ -88,14 +86,15 @@ object HrAnomaly {
         caveats: List<String> = emptyList(),
     ): Assessment? {
         if (!predictor.isAvailable) return null
-        val sigma = predictor.sigmaBpm?.takeIf { it > 0 } ?: return null
+        val peak = predictor.peakFormBpm?.takeIf { it.isFinite() && it < 0.0 } ?: return null
+        val elevated = predictor.elevatedBpm?.takeIf { it.isFinite() && it > 0.0 } ?: return null
+        val overreaching = predictor.overreachingBpm?.takeIf { it.isFinite() && it >= elevated } ?: return null
         val expected = predictor.predictHr(input)?.takeIf { it.isFinite() } ?: return null
         val residual = actualHr - expected
-        val z = residual / sigma
         val verdict = when {
-            z >= OVERREACHING_SIGMA -> Verdict.OVERREACHING
-            z >= ELEVATED_SIGMA -> Verdict.ELEVATED
-            z <= PEAK_FORM_SIGMA -> Verdict.PEAK_FORM
+            residual >= overreaching -> Verdict.OVERREACHING
+            residual >= elevated -> Verdict.ELEVATED
+            residual <= peak -> Verdict.PEAK_FORM
             else -> Verdict.NORMAL
         }
         val sign = if (residual >= 0) "+" else ""
@@ -117,22 +116,31 @@ object HrAnomaly {
             (activity.distanceKm ?: 0.0) >= MIN_DISTANCE_KM &&
             activity.avgHr?.let { it in MIN_HR..MAX_HR } == true
 
-    /** D+ par km d'une sortie rattachée à une course renseignée ; null quand le dénivelé n'est pas connu. */
-    fun elevPerKm(race: RaceEntity?, activity: ActivityLogEntity): Double? {
-        val gain = race?.elevationGainM ?: return null
-        val km = activity.distanceKm?.takeIf { it > 0 } ?: return null
-        return gain / km
-    }
-
     /**
      * Température moyenne (°C) pendant la sortie, d'après les heures d'une prévision Open-Meteo (heures passées
-     * comprises). COROS ne donne pas ici l'heure de départ : créneau habituel des réglages ([KeyWeather.usualStart]),
-     * sur la durée de la sortie. Null si la prévision ne couvre pas ce créneau.
+     * comprises). Utilise l'heure réelle de départ ([ActivityLogEntity.startEpochSec]) si connue, sinon le créneau
+     * habituel des réglages ([KeyWeather.usualStart]). Null si la prévision ne couvre pas ce créneau.
      */
-    fun temperature(forecast: Forecast, activity: ActivityLogEntity, weekdayHour: Int, weekendHour: Int): Double? {
+    fun temperature(
+        forecast: Forecast,
+        activity: ActivityLogEntity,
+        weekdayHour: Int,
+        weekendHour: Int,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Double? {
+        val hours = ceil((activity.durationSeconds ?: 3600) / 3600.0).toInt().coerceIn(1, MAX_SLOT_HOURS)
+        val epoch = activity.startEpochSec
+        if (epoch != null) {
+            val zdt = Instant.ofEpochSecond(epoch).atZone(zone)
+            val cache = mutableMapOf<LocalDate, Map<Int, KeyWeather.Hour>>()
+            return (0 until hours).mapNotNull { offset ->
+                val slot = zdt.plusHours(offset.toLong())
+                val byHour = cache.getOrPut(slot.toLocalDate()) { KeyWeather.hours(forecast, slot.toLocalDate()) }
+                byHour[slot.hour]?.temp
+            }.takeIf { it.isNotEmpty() }?.average()
+        }
         val date = runCatching { LocalDate.parse(activity.date) }.getOrNull() ?: return null
         val start = KeyWeather.usualStart(date, weekdayHour, weekendHour)
-        val hours = ceil((activity.durationSeconds ?: 3600) / 3600.0).toInt().coerceIn(1, MAX_SLOT_HOURS)
         val byHour = KeyWeather.hours(forecast, date)
         return (start until start + hours).mapNotNull { byHour[it]?.temp }.takeIf { it.isNotEmpty() }?.average()
     }
@@ -141,14 +149,13 @@ object HrAnomaly {
      * Évalue une activité de course à pied enregistrée à partir de son historique glissant.
      * Retourne `null` si aucun modèle local n'est embarqué ou si l'activité n'est pas éligible.
      *
-     * [elevPerKm] et [tempC] : valeurs mesurées, null si inconnues (l'évaluation le signale dans ses réserves).
+     * [tempC] : valeur mesurée, null si inconnue (l'évaluation le signale dans ses réserves et passe `tempKnown = false`).
      */
     fun assessActivity(
         activity: ActivityLogEntity,
         history: List<ActivityLogEntity>,
         detail: ActivityDetailEntity? = null,
         isRace: Boolean = false,
-        elevPerKm: Double? = null,
         tempC: Double? = null,
         predictor: HrAnomalyPredictor = LocalHrAnomalyModel,
     ): Assessment? {
@@ -158,28 +165,21 @@ object HrAnomaly {
         val rawPace = activity.durationSeconds?.takeIf { it > 0 }?.let { (it / 60.0) / distanceKm }
         val flatPace = detail?.adjustedPaceSec?.takeIf { it > 0 }?.let { it / 60.0 }
         val caveats = mutableListOf<String>()
-        // Le modèle est entraîné sur l'allure brute et le D+ par km. D+ connu : mêmes entrées. Sinon l'allure corrigée
-        // du dénivelé de COROS, à plat (même effort, sans D+ à fournir). À défaut, sortie supposée plate.
-        val paceMinKm: Double
-        val elev: Double
-        when {
-            elevPerKm != null && rawPace != null -> {
-                paceMinKm = rawPace
-                elev = elevPerKm.coerceAtLeast(0.0)
-            }
-            flatPace != null -> {
-                paceMinKm = flatPace
-                elev = 0.0
-            }
+        val gapPaceMinKm = when {
+            flatPace != null -> flatPace
             rawPace != null -> {
-                paceMinKm = rawPace
-                elev = 0.0
-                caveats += "dénivelé non pris en compte"
+                caveats += "allure non corrigée du dénivelé"
+                rawPace
             }
             else -> return null
         }
-        if (paceMinKm !in MIN_PACE_MIN_KM..MAX_PACE_MIN_KM) return null
-        if (tempC == null) caveats += "température inconnue (${DEFAULT_TEMP_C.roundToInt()} °C supposés)"
+        if (gapPaceMinKm !in MIN_PACE_MIN_KM..MAX_PACE_MIN_KM) return null
+        val tempKnown = tempC != null
+        if (!tempKnown) {
+            caveats += "température inconnue (${DEFAULT_TEMP_C.roundToInt()} °C supposés)"
+        } else if (activity.startEpochSec == null) {
+            caveats += "heure de départ supposée (créneau habituel)"
+        }
 
         val actDate = runCatching { LocalDate.parse(activity.date) }.getOrNull() ?: return null
         val d7Start = actDate.minusDays(7)
@@ -202,8 +202,14 @@ object HrAnomaly {
                         runKm7d += km
                     }
                 }
-            } else if (cat == DashboardStats.SportCategory.STRENGTH && !d.isAfter(actDate)) {
-                if (lastStrengthDate == null || d.isAfter(lastStrengthDate)) {
+            } else if (cat == DashboardStats.SportCategory.STRENGTH) {
+                // Même jour : uniquement si les deux horodatages prouvent que la muscu a précédé la course.
+                val eligible = when {
+                    d.isBefore(actDate) -> true
+                    d.isEqual(actDate) -> h.startEpochSec != null && activity.startEpochSec != null && h.startEpochSec < activity.startEpochSec
+                    else -> false
+                }
+                if (eligible && (lastStrengthDate == null || d.isAfter(lastStrengthDate))) {
                     lastStrengthDate = d
                 }
             }
@@ -214,10 +220,10 @@ object HrAnomaly {
             ?: 7.0
 
         val input = Input(
-            paceMinKm = paceMinKm,
+            gapPaceMinKm = gapPaceMinKm,
             distanceKm = distanceKm,
-            elevPerKm = elev,
             tempC = tempC ?: DEFAULT_TEMP_C,
+            tempKnown = tempKnown,
             isRace = isRace,
             runKm7d = runKm7d,
             runKm28d = runKm28d,

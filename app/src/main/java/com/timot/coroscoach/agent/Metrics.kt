@@ -129,6 +129,7 @@ object MetricsParser {
             },
             avgHr = it.avgHr,
             sportType = it.sportType.ifBlank { null },
+            startEpochSec = it.startEpochSec,
         )
     }
 }

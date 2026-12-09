@@ -374,7 +374,7 @@ class CoachAgent(
                 val hrLine = runCatchingCancellable {
                     HrAnomaly.assessActivity(
                         a, activities, d,
-                        isRace = race != null, elevPerKm = HrAnomaly.elevPerKm(race, a), tempC = temperatures[a.labelId],
+                        isRace = race != null, tempC = temperatures[a.labelId],
                     )
                 }.getOrNull()?.let { "\n  Anomalie FC (modèle personnel) : ${it.summary}" }.orEmpty()
                 val line = d?.let(ActivityDetailParser::describe).orEmpty()

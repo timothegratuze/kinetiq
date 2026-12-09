@@ -49,7 +49,7 @@ Une sauvegarde de Cap s'importe telle quelle. Les exports vont dans `Télécharg
 
 ## Modèle personnel d'anomalie de FC (optionnel)
 
-Il compare la FC réelle d'une sortie à la FC attendue selon l'allure, la distance, le dénivelé, la température et le volume récent. Aucun poids entraîné n'est dans le dépôt : sans modèle, l'app compile un stub neutre.
+Il compare la FC réelle d'une sortie à la FC attendue selon l'allure ajustée du dénivelé, la distance, la température, la charge récente et la muscu. Aucun poids entraîné n'est dans le dépôt : sans modèle, l'app compile un stub neutre.
 
 1. Exporte ton archive Strava.
 2. Exécute [colab/kinetiq_personal_ml.ipynb](colab/kinetiq_personal_ml.ipynb) dans Google Colab avec cette archive.

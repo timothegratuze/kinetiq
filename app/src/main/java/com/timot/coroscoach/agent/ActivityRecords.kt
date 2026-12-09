@@ -14,6 +14,8 @@ data class ActivityRecord(
     val sportType: String,
     /** Bloc texte complet de l'activité (sans coordonnées ni horodatages bruts). */
     val block: String,
+    /** Horodatage Unix de départ COROS (secondes UTC), si présent dans `Time Window` ; null sinon. */
+    val startEpochSec: Long? = null,
 ) {
     val durationSeconds: Int?
         get() = duration?.split(':')?.mapNotNull { it.toIntOrNull() }?.let { parts ->
@@ -100,6 +102,7 @@ object ActivityRecordsParser {
                 labelId = labelId,
                 sportType = Regex("""SportType:\s*(\d+)""").find(body)?.groupValues?.get(1).orEmpty(),
                 block = (match.value.trim() + "\n" + body.lines().filterNot { NOISE.matches(it) }.joinToString("\n")).trim(),
+                startEpochSec = Regex("""startTimestamp=(\d+)""").find(body)?.groupValues?.get(1)?.toLongOrNull(),
             )
         }
     }

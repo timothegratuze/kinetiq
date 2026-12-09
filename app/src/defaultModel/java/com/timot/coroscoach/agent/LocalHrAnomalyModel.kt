@@ -9,6 +9,9 @@ package com.timot.coroscoach.agent
 object LocalHrAnomalyModel : HrAnomalyPredictor {
     override val isAvailable: Boolean = false
     override val modelInfo: String? = null
-    override val sigmaBpm: Double? = null
+    override val trainedUntilDate: String? = null
+    override val peakFormBpm: Double? = null
+    override val elevatedBpm: Double? = null
+    override val overreachingBpm: Double? = null
     override fun predictHr(input: HrAnomaly.Input): Double? = null
 }

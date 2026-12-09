@@ -2,6 +2,7 @@ package com.timot.coroscoach.agent
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,6 +53,8 @@ class ActivityRecordsTest {
         assertEquals("13.20 km · 1:09:16 · 5:15 /km · FC 158", run.stats())
         assertFalse(run.block.contains("Coordinates"))
         assertFalse(run.block.contains("Time Window"))
+        assertEquals(1791910857L, run.startEpochSec)
+        assertNull(records[1].startEpochSec)
         assertEquals("26.4 km/h", records[2].speed)
     }
 

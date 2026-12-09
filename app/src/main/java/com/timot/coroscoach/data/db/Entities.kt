@@ -448,6 +448,8 @@ data class ActivityLogEntity(
     val avgHr: Int? = null,
     /** Code de sport COROS (100 course, 200 vélo, 402 muscu…), utile pour interroger le détail. */
     val sportType: String? = null,
+    /** Horodatage Unix de départ COROS (secondes UTC), extrait de `Time Window` ; null sur historique antérieur. */
+    val startEpochSec: Long? = null,
 )
 
 /**

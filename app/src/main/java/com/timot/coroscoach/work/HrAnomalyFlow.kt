@@ -12,9 +12,9 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Anomalie FC d'une sortie ([HrAnomaly]) avec ses conditions réelles : D+ de la course renseignée et température
- * relevée par Open-Meteo sur le créneau habituel (heures passées, 92 jours au plus). Hors ligne ou hors période,
- * l'évaluation se fait à température supposée et le dit.
+ * Anomalie FC d'une sortie ([HrAnomaly]) avec ses conditions réelles : allure ajustée COROS et température
+ * relevée par Open-Meteo sur l'heure réelle de départ ([ActivityLogEntity.startEpochSec], ou créneau habituel à
+ * défaut, 92 jours au plus). Hors ligne ou hors période, l'évaluation se fait à température supposée et le dit.
  */
 object HrAnomalyFlow {
     /** Heures passées demandées : peu de valeurs possibles, pour retomber sur la prévision gardée une heure. */
@@ -40,7 +40,7 @@ object HrAnomalyFlow {
                 )
             } ?: return@runCatchingCancellable emptyMap()
             runs.mapNotNull { run ->
-                HrAnomaly.temperature(forecast, run, s.keySlotWeekdayHour, s.keySlotWeekendHour)?.let { run.labelId to it }
+                HrAnomaly.temperature(forecast, run, s.keySlotWeekdayHour, s.keySlotWeekendHour, container.clock.zone)?.let { run.labelId to it }
             }.toMap()
         }.getOrDefault(emptyMap())
     }
@@ -57,7 +57,6 @@ object HrAnomalyFlow {
         return HrAnomaly.assessActivity(
             activity, history, detail,
             isRace = race != null,
-            elevPerKm = HrAnomaly.elevPerKm(race, activity),
             tempC = temperatures(container, listOf(activity))[activity.labelId],
         )
     }

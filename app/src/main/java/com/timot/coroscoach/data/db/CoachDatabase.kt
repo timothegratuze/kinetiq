@@ -35,7 +35,7 @@ import androidx.room.RoomDatabase
         FrameWeekEntity::class,
         SwimSessionEntity::class,
     ],
-    version = 33,
+    version = 34,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -87,6 +87,8 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 31, to = 32),
         // Séances de piscine résumées (nouvelle table) : rien d'existant ne change.
         AutoMigration(from = 32, to = 33),
+        // Horodatage de départ COROS (colonne facultative sur activity_log) : rien d'existant ne change.
+        AutoMigration(from = 33, to = 34),
     ],
 )
 abstract class CoachDatabase : RoomDatabase() {

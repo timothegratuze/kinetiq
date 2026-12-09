@@ -2,7 +2,6 @@ package com.timot.coroscoach.agent
 
 import com.timot.coroscoach.data.db.ActivityDetailEntity
 import com.timot.coroscoach.data.db.ActivityLogEntity
-import com.timot.coroscoach.data.db.RaceEntity
 import com.timot.coroscoach.weather.Daily
 import com.timot.coroscoach.weather.Forecast
 import com.timot.coroscoach.weather.Hourly
@@ -12,16 +11,25 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 class HrAnomalyTest {
     private object UnavailablePredictor : HrAnomalyPredictor {
         override val isAvailable: Boolean = false
         override val modelInfo: String? = null
-        override val sigmaBpm: Double? = null
+        override val peakFormBpm: Double? = null
+        override val elevatedBpm: Double? = null
+        override val overreachingBpm: Double? = null
         override fun predictHr(input: HrAnomaly.Input): Double? = null
     }
 
-    private class FixedPredictor(private val value: Double, override val sigmaBpm: Double? = 8.0) : HrAnomalyPredictor {
+    private class FixedPredictor(
+        private val value: Double,
+        override val peakFormBpm: Double? = -12.0,
+        override val elevatedBpm: Double? = 12.0,
+        override val overreachingBpm: Double? = 16.0,
+    ) : HrAnomalyPredictor {
         var lastInput: HrAnomaly.Input? = null
         override val isAvailable: Boolean = true
         override val modelInfo: String = "fake-model"
@@ -43,7 +51,7 @@ class HrAnomalyTest {
 
     @Test
     fun unavailablePredictorReturnsNull() {
-        val input = HrAnomaly.Input(paceMinKm = 5.5, distanceKm = 10.0)
+        val input = HrAnomaly.Input(gapPaceMinKm = 5.5, distanceKm = 10.0)
         assertNull(HrAnomaly.assess(input, 150, UnavailablePredictor))
 
         val act = ActivityLogEntity("r1", "2026-10-10", "Outdoor Run", "Footing", 3000, 10.0, 150)
@@ -51,41 +59,38 @@ class HrAnomalyTest {
     }
 
     @Test
-    fun verdictsScaleWithModelSigma() {
-        val input = HrAnomaly.Input(paceMinKm = 5.5, distanceKm = 10.0)
-        // Sigma 8 bpm : élevé à +12 (1,5 sigma), nettement au-dessus à +16 (2 sigma), très bonne efficacité à -12.
-        val predictor = FixedPredictor(150.0, sigmaBpm = 8.0)
+    fun verdictsUseEmpiricalQuantileThresholds() {
+        val input = HrAnomaly.Input(gapPaceMinKm = 5.5, distanceKm = 10.0)
+        // Seuils asymétriques (p7 = -9.5, p93 = +11.0, p98 = +15.5)
+        val predictor = FixedPredictor(150.0, peakFormBpm = -9.5, elevatedBpm = 11.0, overreachingBpm = 15.5)
 
-        val peak = HrAnomaly.assess(input, 138, predictor)!!
+        val peak = HrAnomaly.assess(input, 140, predictor)!!
         assertEquals(HrAnomaly.Verdict.PEAK_FORM, peak.verdict)
-        assertTrue(peak.summary.contains("138 bpm"))
-        assertEquals(HrAnomaly.Verdict.NORMAL, HrAnomaly.assess(input, 139, predictor)!!.verdict)
+        assertTrue(peak.summary.contains("140 bpm"))
+        assertEquals(HrAnomaly.Verdict.NORMAL, HrAnomaly.assess(input, 141, predictor)!!.verdict)
 
-        // +7 et +10 bpm : sous 1,5 sigma, donc dans le bruit du modèle.
-        assertEquals(HrAnomaly.Verdict.NORMAL, HrAnomaly.assess(input, 157, predictor)!!.verdict)
         assertEquals(HrAnomaly.Verdict.NORMAL, HrAnomaly.assess(input, 160, predictor)!!.verdict)
-        assertEquals(HrAnomaly.Verdict.NORMAL, HrAnomaly.assess(input, 161, predictor)!!.verdict)
-
-        assertEquals(HrAnomaly.Verdict.ELEVATED, HrAnomaly.assess(input, 162, predictor)!!.verdict)
+        assertEquals(HrAnomaly.Verdict.ELEVATED, HrAnomaly.assess(input, 161, predictor)!!.verdict)
         assertEquals(HrAnomaly.Verdict.ELEVATED, HrAnomaly.assess(input, 165, predictor)!!.verdict)
         assertEquals(HrAnomaly.Verdict.OVERREACHING, HrAnomaly.assess(input, 166, predictor)!!.verdict)
-
-        // Modèle plus précis : les mêmes +7 bpm deviennent significatifs.
-        assertEquals(HrAnomaly.Verdict.ELEVATED, HrAnomaly.assess(input, 157, FixedPredictor(150.0, sigmaBpm = 4.0))!!.verdict)
     }
 
     @Test
-    fun noVerdictWithoutSigmaOrFinitePrediction() {
-        val input = HrAnomaly.Input(paceMinKm = 5.5, distanceKm = 10.0)
-        assertNull(HrAnomaly.assess(input, 160, FixedPredictor(150.0, sigmaBpm = null)))
-        assertNull(HrAnomaly.assess(input, 160, FixedPredictor(150.0, sigmaBpm = 0.0)))
+    fun noVerdictWithInvalidThresholdsOrPrediction() {
+        val input = HrAnomaly.Input(gapPaceMinKm = 5.5, distanceKm = 10.0)
+        assertNull(HrAnomaly.assess(input, 160, FixedPredictor(150.0, peakFormBpm = null)))
+        assertNull(HrAnomaly.assess(input, 160, FixedPredictor(150.0, elevatedBpm = null)))
+        assertNull(HrAnomaly.assess(input, 160, FixedPredictor(150.0, overreachingBpm = null)))
+        assertNull(HrAnomaly.assess(input, 160, FixedPredictor(150.0, peakFormBpm = 0.0)))
+        assertNull(HrAnomaly.assess(input, 160, FixedPredictor(150.0, elevatedBpm = 0.0)))
+        assertNull(HrAnomaly.assess(input, 160, FixedPredictor(150.0, elevatedBpm = 12.0, overreachingBpm = 10.0)))
         assertNull(HrAnomaly.assess(input, 160, FixedPredictor(Double.NaN)))
     }
 
     @Test
     fun assessActivityFiltersAndComputesRollingHistory() {
-        val predictor = FixedPredictor(155.0, sigmaBpm = 4.0)
-        val today = ActivityLogEntity("today", "2026-10-15", "Outdoor Run", "Seuil", 3000, 10.0, 165)
+        val predictor = FixedPredictor(155.0, peakFormBpm = -8.0, elevatedBpm = 8.0, overreachingBpm = 12.0)
+        val today = ActivityLogEntity("today", "2026-10-15", "Outdoor Run", "Seuil", 3000, 10.0, 168)
         val history = listOf(
             today,
             // Même jour : ne doit pas compter dans runKm7d / runKm28d (fenêtre strictement antérieure)
@@ -107,67 +112,107 @@ class HrAnomalyTest {
         assertEquals(HrAnomaly.Verdict.OVERREACHING, assessment!!.verdict)
 
         val captured = predictor.lastInput!!
-        assertEquals(5.0, captured.paceMinKm, 1e-6)
+        assertEquals(5.0, captured.gapPaceMinKm, 1e-6)
         assertEquals(10.0, captured.distanceKm, 1e-6)
         assertEquals(12.0, captured.runKm7d, 1e-6)
         assertEquals(30.0, captured.runKm28d, 1e-6)
         assertEquals(2.0, captured.daysSinceLastStrength, 1e-6)
+        assertFalse(captured.tempKnown)
     }
 
     @Test
-    fun unknownConditionsAreAssumedAndReported() {
-        val predictor = FixedPredictor(150.0)
-        val run = ActivityLogEntity("r1", "2026-10-15", "Outdoor Run", "Footing", 3000, 10.0, 150)
+    fun sameDayStrengthCausalOrderingUsesStartEpochSec() {
+        val zone = ZoneId.of("Europe/Paris")
+        val run18hEpoch = ZonedDateTime.of(2026, 10, 15, 18, 0, 0, 0, zone).toEpochSecond()
+        val strengthMorningEpoch = ZonedDateTime.of(2026, 10, 15, 9, 0, 0, 0, zone).toEpochSecond()
+        val strengthEveningEpoch = ZonedDateTime.of(2026, 10, 15, 20, 0, 0, 0, zone).toEpochSecond()
 
-        val assessment = HrAnomaly.assessActivity(run, listOf(run), predictor = predictor)!!
-        assertEquals(0.0, predictor.lastInput!!.elevPerKm, 1e-6)
-        assertEquals(HrAnomaly.DEFAULT_TEMP_C, predictor.lastInput!!.tempC, 1e-6)
-        assertEquals(2, assessment.caveats.size)
-        assertTrue(assessment.summary, assessment.summary.endsWith("Hypothèses : dénivelé non pris en compte ; température inconnue (15 °C supposés)."))
+        val oldStrength = ActivityLogEntity("sOld", "2026-10-12", "Strength", "Muscu", 3000, null, 110)
+
+        // Muscu le matin avant la course du soir : 0 jour
+        val runAfterMorningStrength = ActivityLogEntity("r1", "2026-10-15", "Outdoor Run", "Footing", 3000, 10.0, 150, startEpochSec = run18hEpoch)
+        val p1 = FixedPredictor(150.0)
+        HrAnomaly.assessActivity(
+            runAfterMorningStrength,
+            listOf(oldStrength, ActivityLogEntity("sMorning", "2026-10-15", "Strength", "Muscu", 3000, null, 110, startEpochSec = strengthMorningEpoch)),
+            predictor = p1,
+        )
+        assertEquals(0.0, p1.lastInput!!.daysSinceLastStrength, 1e-6)
+
+        // Muscu le soir après la course : ignorée, on retient la séance antérieure (3 jours)
+        val p2 = FixedPredictor(150.0)
+        HrAnomaly.assessActivity(
+            runAfterMorningStrength,
+            listOf(oldStrength, ActivityLogEntity("sEvening", "2026-10-15", "Strength", "Muscu", 3000, null, 110, startEpochSec = strengthEveningEpoch)),
+            predictor = p2,
+        )
+        assertEquals(3.0, p2.lastInput!!.daysSinceLastStrength, 1e-6)
+
+        // Même jour sans horodatage : pas de fuite, on retient la séance antérieure (3 jours)
+        val runNoEpoch = ActivityLogEntity("r2", "2026-10-15", "Outdoor Run", "Footing", 3000, 10.0, 150)
+        val p3 = FixedPredictor(150.0)
+        HrAnomaly.assessActivity(
+            runNoEpoch,
+            listOf(oldStrength, ActivityLogEntity("sSameDayNoEpoch", "2026-10-15", "Strength", "Muscu", 3000, null, 110)),
+            predictor = p3,
+        )
+        assertEquals(3.0, p3.lastInput!!.daysSinceLastStrength, 1e-6)
     }
 
     @Test
-    fun measuredConditionsReachTheModel() {
-        val run = ActivityLogEntity("r1", "2026-10-15", "Trail Run", "Sortie vallonnée", 3600, 10.0, 150)
-        val detail = ActivityDetailEntity("r1", "2026-10-15", adjustedPaceSec = 330)
+    fun unknownAndMeasuredConditionsReachTheModel() {
+        val zone = ZoneId.of("Europe/Paris")
+        val runEpoch = ZonedDateTime.of(2026, 10, 15, 7, 15, 0, 0, zone).toEpochSecond()
 
-        // Sans D+ connu : allure corrigée du dénivelé (5:30), à plat.
-        val flat = FixedPredictor(150.0)
-        val viaAdjusted = HrAnomaly.assessActivity(run, listOf(run), detail, tempC = 27.5, predictor = flat)!!
-        assertEquals(5.5, flat.lastInput!!.paceMinKm, 1e-6)
-        assertEquals(0.0, flat.lastInput!!.elevPerKm, 1e-6)
-        assertEquals(27.5, flat.lastInput!!.tempC, 1e-6)
-        assertTrue(viaAdjusted.caveats.isEmpty())
-        assertFalse(viaAdjusted.summary.contains("Hypothèses"))
+        val unknownRun = ActivityLogEntity("r1", "2026-10-15", "Outdoor Run", "Footing", 3000, 10.0, 150)
+        val unknownPred = FixedPredictor(150.0)
+        val unknownAssess = HrAnomaly.assessActivity(unknownRun, listOf(unknownRun), predictor = unknownPred)!!
+        assertEquals(HrAnomaly.DEFAULT_TEMP_C, unknownPred.lastInput!!.tempC, 1e-6)
+        assertFalse(unknownPred.lastInput!!.tempKnown)
+        assertEquals(2, unknownAssess.caveats.size)
+        assertTrue(unknownAssess.summary, unknownAssess.summary.contains("allure non corrigée du dénivelé"))
+        assertTrue(unknownAssess.summary, unknownAssess.summary.contains("température inconnue (15 °C supposés)"))
 
-        // D+ connu (course renseignée) : allure brute (6:00) et D+ par km, comme à l'entraînement du modèle.
-        val hilly = FixedPredictor(150.0)
-        val race = RaceEntity(name = "Trail", date = "2026-10-15", elevationGainM = 350)
-        val elevPerKm = HrAnomaly.elevPerKm(race, run)
-        assertEquals(35.0, elevPerKm!!, 1e-6)
-        HrAnomaly.assessActivity(run, listOf(run), detail, isRace = true, elevPerKm = elevPerKm, tempC = 12.0, predictor = hilly)!!
-        assertEquals(6.0, hilly.lastInput!!.paceMinKm, 1e-6)
-        assertEquals(35.0, hilly.lastInput!!.elevPerKm, 1e-6)
-        assertTrue(hilly.lastInput!!.isRace)
+        // Avec startEpochSec, adjustedPaceSec et température mesurée : aucune hypothèse
+        val knownRun = ActivityLogEntity("r2", "2026-10-15", "Trail Run", "Sortie vallonnée", 3600, 10.0, 150, startEpochSec = runEpoch)
+        val detail = ActivityDetailEntity("r2", "2026-10-15", adjustedPaceSec = 330)
+        val knownPred = FixedPredictor(150.0)
+        val knownAssess = HrAnomaly.assessActivity(knownRun, listOf(knownRun), detail, isRace = true, tempC = 27.5, predictor = knownPred)!!
+        assertEquals(5.5, knownPred.lastInput!!.gapPaceMinKm, 1e-6)
+        assertEquals(27.5, knownPred.lastInput!!.tempC, 1e-6)
+        assertTrue(knownPred.lastInput!!.tempKnown)
+        assertTrue(knownPred.lastInput!!.isRace)
+        assertTrue(knownAssess.caveats.isEmpty())
+        assertFalse(knownAssess.summary.contains("Hypothèses"))
 
-        assertNull(HrAnomaly.elevPerKm(null, run))
-        assertNull(HrAnomaly.elevPerKm(RaceEntity(name = "Route", date = "2026-10-15"), run))
+        // Sans startEpochSec mais avec température : signale le créneau habituel supposé
+        val noEpochPred = FixedPredictor(150.0)
+        val noEpochAssess = HrAnomaly.assessActivity(unknownRun, listOf(unknownRun), detail, tempC = 20.0, predictor = noEpochPred)!!
+        assertTrue(noEpochPred.lastInput!!.tempKnown)
+        assertEquals(listOf("heure de départ supposée (créneau habituel)"), noEpochAssess.caveats)
     }
 
     @Test
-    fun temperatureAveragesTheUsualSlot() {
-        // Jeudi 15/10/2026 : créneau de semaine (18 h) ; 1 h 30 de sortie, donc 18 h et 19 h.
+    fun temperatureUsesExactStartEpochAndFallsBackToUsualSlot() {
+        val zone = ZoneId.of("Europe/Paris")
+        val exactEpoch = ZonedDateTime.of(2026, 10, 15, 7, 20, 0, 0, zone).toEpochSecond()
+        val thursday = forecast("2026-10-15", mapOf(7 to 9.0, 8 to 11.0, 9 to 12.0, 18 to 20.0, 19 to 22.0))
+
+        // Horodatage présent (7 h 20, durée 1 h 30 -> 7 h et 8 h) : ignore le créneau habituel de 18 h
+        val withEpoch = ActivityLogEntity("r0", "2026-10-15", "Outdoor Run", "Footing", 5400, 15.0, 150, startEpochSec = exactEpoch)
+        assertEquals(10.0, HrAnomaly.temperature(thursday, withEpoch, weekdayHour = 18, weekendHour = 9, zone = zone)!!, 1e-6)
+
+        // Sans horodatage : créneau de semaine (18 h) ; 1 h 30 -> 18 h et 19 h
         val weekday = ActivityLogEntity("r1", "2026-10-15", "Outdoor Run", "Footing", 5400, 15.0, 150)
-        val thursday = forecast("2026-10-15", mapOf(9 to 12.0, 18 to 20.0, 19 to 22.0, 20 to 30.0))
-        assertEquals(21.0, HrAnomaly.temperature(thursday, weekday, weekdayHour = 18, weekendHour = 9)!!, 1e-6)
+        assertEquals(21.0, HrAnomaly.temperature(thursday, weekday, weekdayHour = 18, weekendHour = 9, zone = zone)!!, 1e-6)
 
-        // Samedi 17/10/2026 : créneau du week-end (9 h).
+        // Samedi 17/10/2026 : créneau du week-end (9 h)
         val weekend = ActivityLogEntity("r2", "2026-10-17", "Outdoor Run", "Footing", 3000, 10.0, 150)
         val saturday = forecast("2026-10-17", mapOf(9 to 11.0, 18 to 19.0))
-        assertEquals(11.0, HrAnomaly.temperature(saturday, weekend, weekdayHour = 18, weekendHour = 9)!!, 1e-6)
+        assertEquals(11.0, HrAnomaly.temperature(saturday, weekend, weekdayHour = 18, weekendHour = 9, zone = zone)!!, 1e-6)
 
-        // Prévision qui ne couvre pas le jour de la sortie : température inconnue.
-        assertNull(HrAnomaly.temperature(thursday, weekend, weekdayHour = 18, weekendHour = 9))
+        // Prévision qui ne couvre pas le jour de la sortie : température inconnue
+        assertNull(HrAnomaly.temperature(thursday, weekend, weekdayHour = 18, weekendHour = 9, zone = zone))
     }
 
     @Test

@@ -401,7 +401,7 @@ Quelques choix notables :
 - **Arguments réparés avant COROS :** un LLM encode parfois un objet imbriqué en chaîne JSON (`"sections": ["{…}"]`), ce que COROS rejette par « Tool call anomalies detected ». Ces fragments sont remis en objets avant l'envoi, y compris pour une proposition déjà en échec qu'on rejoue. Le simplificateur de schémas résout aussi les définitions (`$defs`) placées à l'intérieur des propriétés.
 - **Lecture tolérante des réponses LLM :** un champ à `null` (`"tool_calls": null` chez MiMo Token Plan) ou inattendu ne fait pas échouer l'appel.
 - **Expressions régulières :** celles d'Android (ICU) sont plus strictes que celles de la JVM des tests ; une accolade fermante littérale doit être échappée.
-- **Migrations Room :** automatiques (v1 → v33), testées depuis chaque version.
+- **Migrations Room :** automatiques (v1 → v34), testées depuis chaque version.
 - **SQLite des tests Robolectric :** mode `LEGACY` (sqlite4java), fixé dans `app/build.gradle.kts`. La bibliothèque native par défaut (`libandroid_runtime.dll`, extraite dans le dossier temporaire) est bloquée par le contrôle d'application de Windows depuis le 23/10/2026.
 
 ---
@@ -425,7 +425,7 @@ Prérequis : JDK 17 et la plateforme Android 37 (`sdkmanager "platforms;android-
 
 ### Modèle ML personnel (anomalie FC, hors Git)
 
-Kinétiq inclut une interface locale d'analyse de fréquence cardiaque ([HrAnomaly.kt](../app/src/main/java/com/timot/coroscoach/agent/HrAnomaly.kt)), utilisée sur l'écran *Débrief* et injectée dans le contexte du coach (comparaison entre la FC réelle d'une sortie et la FC attendue selon l'allure, la distance, le dénivelé, la météo, le volume 7 j / 28 j et la fraîcheur post-musculation). Le dénivelé vient du D+ de la course renseignée, sinon de l'allure corrigée du dénivelé de COROS ; la température, d'Open-Meteo sur le créneau habituel des réglages (92 jours en arrière au plus). Une entrée inconnue est supposée (sortie plate, 15 °C) et signalée dans le résultat. Les verdicts se déclenchent à 1,5 et 2 écarts-types des résidus de validation du modèle (`sigmaBpm`, exporté par le notebook).
+Kinétiq inclut une interface locale d'analyse de fréquence cardiaque ([HrAnomaly.kt](../app/src/main/java/com/timot/coroscoach/agent/HrAnomaly.kt)), utilisée sur l'écran *Débrief* et injectée dans le contexte du coach (comparaison entre la FC réelle d'une sortie et la FC attendue selon l'allure corrigée du dénivelé, la distance, la température et sa disponibilité, le volume 7 j / 28 j et la fraîcheur post-musculation). L'allure ajustée provient de COROS (`Adjusted Pace`, sinon l'allure brute) ; la température vient d'Open-Meteo sur l'heure réelle de départ (`startTimestamp`, sinon le créneau habituel des réglages, 92 jours en arrière au plus). Une entrée inconnue est supposée (allure non corrigée, 15 °C, créneau habituel) et signalée dans le résultat. Les verdicts reposent sur les quantiles empiriques hors échantillon du modèle (p7 pour la très bonne efficacité, p93 et p98 pour les alertes, exportés par le notebook).
 
 Par respect pour la vie privée, **aucun poids entraîné sur un historique réel n'est stocké dans ce dépôt** :
 - Le code public compile par défaut le stub neutre [app/src/defaultModel/java/com/timot/coroscoach/agent/LocalHrAnomalyModel.kt](../app/src/defaultModel/java/com/timot/coroscoach/agent/LocalHrAnomalyModel.kt) (`isAvailable = false`, aucune donnée).

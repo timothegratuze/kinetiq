@@ -89,6 +89,41 @@ class MigrationTest {
     fun `migration 22 vers la version courante conserve profil et discussions`() = runBlocking { checkMigrationFrom(22) }
 
     @Test
+    fun `migration 33 vers 34, activites sans startEpochSec`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = context.getDatabasePath(TEST_DB).apply { parentFile?.mkdirs(); delete() }
+        createAt(33, file)
+        SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
+            db.execSQL(
+                "INSERT INTO activity_log (labelId, date, sport, title, durationSeconds, distanceKm, avgHr, sportType) " +
+                    "VALUES ('a1', '2026-10-13', 'Outdoor Run', 'Footing', 3000, 10.0, 145, '100')",
+            )
+            db.version = 33
+        }
+        val room = Room.databaseBuilder(context, CoachDatabase::class.java, TEST_DB).allowMainThreadQueries().build()
+        val legacy = room.metrics().activity("a1")!!
+        assertEquals(null, legacy.startEpochSec)
+        assertEquals("Footing", legacy.title)
+        room.metrics().upsertActivities(
+            listOf(
+                ActivityLogEntity(
+                    labelId = "a2",
+                    date = "2026-10-14",
+                    sport = "Outdoor Run",
+                    title = "Seuil",
+                    durationSeconds = 3600,
+                    distanceKm = 12.0,
+                    avgHr = 160,
+                    sportType = "100",
+                    startEpochSec = 1791910857L,
+                ),
+            ),
+        )
+        assertEquals(1791910857L, room.metrics().activity("a2")!!.startEpochSec)
+        room.close()
+    }
+
+    @Test
     fun `migration 29 vers 30, charpente sans recalage des allures`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val file = context.getDatabasePath(TEST_DB).apply { parentFile?.mkdirs(); delete() }
