@@ -198,9 +198,14 @@ class HrAnomalyTest {
         val exactEpoch = ZonedDateTime.of(2026, 10, 15, 7, 20, 0, 0, zone).toEpochSecond()
         val thursday = forecast("2026-10-15", mapOf(7 to 9.0, 8 to 11.0, 9 to 12.0, 18 to 20.0, 19 to 22.0))
 
-        // Horodatage présent (7 h 20, durée 1 h 30 -> 7 h et 8 h) : ignore le créneau habituel de 18 h
+        // Horodatage présent (7 h 20 -> 8 h 50) : ignore le créneau habituel de 18 h ; moyenne des relevés de 7 h, 8 h
+        // et 9 h interpolés toutes les 10 min sur la sortie
         val withEpoch = ActivityLogEntity("r0", "2026-10-15", "Outdoor Run", "Footing", 5400, 15.0, 150, startEpochSec = exactEpoch)
-        assertEquals(10.0, HrAnomaly.temperature(thursday, withEpoch, weekdayHour = 18, weekendHour = 9, zone = zone)!!, 1e-6)
+        assertEquals(131.0 / 12.0, HrAnomaly.temperature(thursday, withEpoch, weekdayHour = 18, weekendHour = 9, zone = zone)!!, 1e-6)
+
+        // Départ 7 h 50 pour 50 min : la sortie se passe surtout après 8 h, le relevé de 7 h seul (9 °C) la sous-estimerait
+        val lateStart = withEpoch.copy(durationSeconds = 3000, startEpochSec = exactEpoch + 30 * 60)
+        assertEquals(101.0 / 9.0, HrAnomaly.temperature(thursday, lateStart, weekdayHour = 18, weekendHour = 9, zone = zone)!!, 1e-6)
 
         // Sans horodatage : créneau de semaine (18 h) ; 1 h 30 -> 18 h et 19 h
         val weekday = ActivityLogEntity("r1", "2026-10-15", "Outdoor Run", "Footing", 5400, 15.0, 150)

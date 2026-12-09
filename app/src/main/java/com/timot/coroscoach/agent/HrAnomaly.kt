@@ -6,6 +6,7 @@ import com.timot.coroscoach.weather.Forecast
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.ceil
@@ -49,6 +50,7 @@ object HrAnomaly {
     /** Température supposée quand celle de la sortie est inconnue : la valeur de repli du notebook à l'entraînement. */
     const val DEFAULT_TEMP_C = 15.0
     private const val MAX_SLOT_HOURS = 6
+    private const val SAMPLE_STEP_SEC = 600
 
     data class Input(
         val gapPaceMinKm: Double,
@@ -118,8 +120,9 @@ object HrAnomaly {
 
     /**
      * Température moyenne (°C) pendant la sortie, d'après les heures d'une prévision Open-Meteo (heures passées
-     * comprises). Utilise l'heure réelle de départ ([ActivityLogEntity.startEpochSec]) si connue, sinon le créneau
-     * habituel des réglages ([KeyWeather.usualStart]). Null si la prévision ne couvre pas ce créneau.
+     * comprises). Heure réelle de départ connue ([ActivityLogEntity.startEpochSec]) : moyenne sur toute la sortie
+     * (départ → fin) des relevés horaires interpolés linéairement. Sinon : relevés horaires du créneau habituel des
+     * réglages ([KeyWeather.usualStart]). Null si la prévision ne couvre pas ce créneau.
      */
     fun temperature(
         forecast: Forecast,
@@ -128,17 +131,21 @@ object HrAnomaly {
         weekendHour: Int,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Double? {
-        val hours = ceil((activity.durationSeconds ?: 3600) / 3600.0).toInt().coerceIn(1, MAX_SLOT_HOURS)
         val epoch = activity.startEpochSec
         if (epoch != null) {
-            val zdt = Instant.ofEpochSecond(epoch).atZone(zone)
+            val durationSec = (activity.durationSeconds ?: 3600).coerceIn(0, MAX_SLOT_HOURS * 3600)
             val cache = mutableMapOf<LocalDate, Map<Int, KeyWeather.Hour>>()
-            return (0 until hours).mapNotNull { offset ->
-                val slot = zdt.plusHours(offset.toLong())
-                val byHour = cache.getOrPut(slot.toLocalDate()) { KeyWeather.hours(forecast, slot.toLocalDate()) }
-                byHour[slot.hour]?.temp
+            fun tempAt(t: ZonedDateTime): Double? =
+                cache.getOrPut(t.toLocalDate()) { KeyWeather.hours(forecast, t.toLocalDate()) }[t.hour]?.temp
+            return (0..durationSec step SAMPLE_STEP_SEC).mapNotNull { offset ->
+                val t = Instant.ofEpochSecond(epoch + offset).atZone(zone)
+                val h0 = t.truncatedTo(ChronoUnit.HOURS)
+                val a = tempAt(h0)
+                val b = tempAt(h0.plusHours(1))
+                if (a != null && b != null) a + (b - a) * ChronoUnit.SECONDS.between(h0, t) / 3600.0 else a ?: b
             }.takeIf { it.isNotEmpty() }?.average()
         }
+        val hours = ceil((activity.durationSeconds ?: 3600) / 3600.0).toInt().coerceIn(1, MAX_SLOT_HOURS)
         val date = runCatching { LocalDate.parse(activity.date) }.getOrNull() ?: return null
         val start = KeyWeather.usualStart(date, weekdayHour, weekendHour)
         val byHour = KeyWeather.hours(forecast, date)
