@@ -23,7 +23,7 @@ object PaceCalibration {
 
     data class PaceSet(
         val source: Source,
-        /** Performance de référence, lisible (« Cros de Sants du 18/10 : 10 km en 42:30 »). */
+        /** Performance de référence, lisible (« Cros de Vaise du 18/10 : 10 km en 42:30 »). */
         val reference: String,
         val date: LocalDate,
         val thresholdSec: Int,

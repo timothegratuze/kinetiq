@@ -120,7 +120,7 @@ class RaceFinder(
             }.sortedByDescending { it.activity.date }
         }
 
-        /** « 2025-11-16 · Cursa dels Nassos · Outdoor Run · 10,02 km · 41:12 (4:07 /km) · FC 176 · nom de course ». */
+        /** « 2025-11-16 · Cursa de Noël · Outdoor Run · 10,02 km · 41:12 (4:07 /km) · FC 176 · nom de course ». */
         fun line(c: Candidate): String {
             val a = c.activity
             val p = pace(a)?.takeIf { DashboardStats.category(a.sport) == DashboardStats.SportCategory.RUN }?.roundToInt()

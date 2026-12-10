@@ -138,7 +138,7 @@ class PromptsTest {
             Prompts.dateMarks(LocalDate.of(2026, 12, 1)),
         )
         val context = Prompts.context(
-            now = ZonedDateTime.of(2026, 12, 6, 18, 0, 0, 0, ZoneId.of("Europe/Madrid")),
+            now = ZonedDateTime.of(2026, 12, 6, 18, 0, 0, 0, ZoneId.of("Europe/Paris")),
             profile = null, memories = emptyList(), weeklies = emptyList(), wellness = emptyList(), debriefs = emptyList(), races = emptyList(),
             weather = null, snapshot = null, corosAvailable = false,
         )

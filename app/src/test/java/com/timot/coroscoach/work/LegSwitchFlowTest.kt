@@ -128,7 +128,7 @@ class LegSwitchFlowTest {
     fun `jour de course - jamais de commutation, meme jambes chargees`() = runBlocking {
         setUpCoros()
         heavySquat()
-        db.races().insert(RaceEntity(name = "10 km de Sant Martí", date = tomorrow.toString(), priority = RacePriority.C))
+        db.races().insert(RaceEntity(name = "10 km de Saint André", date = tomorrow.toString(), priority = RacePriority.C))
         assertEquals(LegSwitchFlow.Result.RaceDay, LegSwitchFlow.check(container, tomorrow, today = today, force = true))
         assertTrue(db.conversations().all().none { it.title.startsWith("Jambes chargées") })
     }

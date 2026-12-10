@@ -309,13 +309,13 @@ class MigrationTest {
         val file = context.getDatabasePath(TEST_DB).apply { parentFile?.mkdirs(); delete() }
         createAt(19, file)
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            db.execSQL("INSERT INTO activity_log (labelId, date, sport, title, durationSeconds) VALUES ('8', '2026-10-14', 'Outdoor Run', 'Barcelone Course', 2700)")
+            db.execSQL("INSERT INTO activity_log (labelId, date, sport, title, durationSeconds) VALUES ('8', '2026-10-14', 'Outdoor Run', 'Lyon Course', 2700)")
             db.version = 19
         }
         val room = Room.databaseBuilder(context, CoachDatabase::class.java, TEST_DB).allowMainThreadQueries().build()
-        assertEquals("Barcelone Course", room.metrics().activitiesBetween("2026-10-14", "2026-10-14").single().title)
+        assertEquals("Lyon Course", room.metrics().activitiesBetween("2026-10-14", "2026-10-14").single().title)
         assertEquals(emptyList<SessionLabelEntity>(), room.sessionLabels().all())
-        room.sessionLabels().upsert(SessionLabelEntity("8", "2026-10-14", "fractionne", "10 x 400 m", "Barcelone Course"))
+        room.sessionLabels().upsert(SessionLabelEntity("8", "2026-10-14", "fractionne", "10 x 400 m", "Lyon Course"))
         assertEquals("10 x 400 m", room.sessionLabels().get("8")!!.structure)
         room.close()
     }
@@ -398,14 +398,14 @@ class MigrationTest {
                 }
             }
             schema["setupQueries"]!!.jsonArray.forEach { db.execSQL(it.jsonPrimitive.content) }
-            db.execSQL("INSERT INTO athlete_profile (id, goals, targetRace, targetDate, level, weeklyVolume, availability, injuries, preferences, zones, notes, updatedAt) VALUES (1, 'Sub 40 au 10 km', 'Sants', '2026-10-18', '', '', '', '', '', '', '', 0)")
-            db.execSQL("INSERT INTO conversations (id, title, kind, createdAt, updatedAt) VALUES (9, 'Sants', 'chat', 0, 0)")
+            db.execSQL("INSERT INTO athlete_profile (id, goals, targetRace, targetDate, level, weeklyVolume, availability, injuries, preferences, zones, notes, updatedAt) VALUES (1, 'Sub 40 au 10 km', 'Vaise', '2026-10-18', '', '', '', '', '', '', '', 0)")
+            db.execSQL("INSERT INTO conversations (id, title, kind, createdAt, updatedAt) VALUES (9, 'Vaise', 'chat', 0, 0)")
             db.version = version
         }
 
         val room = Room.databaseBuilder(context, CoachDatabase::class.java, TEST_DB).allowMainThreadQueries().build()
         assertEquals("Sub 40 au 10 km", room.profile().get()!!.goals)
-        assertEquals("Sants", room.conversations().get(9)!!.title)
+        assertEquals("Vaise", room.conversations().get(9)!!.title)
         assertEquals(null to 0L, room.conversations().get(9)!!.let { it.summary to it.summaryUpTo })
         assertEquals(null, room.conversations().get(9)!!.focus)
         room.conversations().setSummary(9, "- objectif sub 40", 42)
@@ -420,8 +420,8 @@ class MigrationTest {
             ),
         )
         assertEquals(1, room.debriefs().allIds().size)
-        val raceId = room.races().insert(RaceEntity(name = "Sants 10 km", date = "2026-10-18"))
-        assertEquals("Sants 10 km", room.races().on("2026-10-18")!!.name)
+        val raceId = room.races().insert(RaceEntity(name = "Vaise 10 km", date = "2026-10-18"))
+        assertEquals("Vaise 10 km", room.races().on("2026-10-18")!!.name)
         room.races().update(room.races().get(raceId)!!.copy(resultSeconds = 2387, lessons = "Partir moins vite"))
         assertEquals("Partir moins vite", room.races().get(raceId)!!.lessons)
         assertEquals(raceId, room.races().get(raceId)!!.id)

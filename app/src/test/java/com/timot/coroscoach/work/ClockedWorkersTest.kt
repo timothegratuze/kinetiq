@@ -60,11 +60,11 @@ class ClockedWorkersTest {
 
     @Test
     fun `briefing de course - du jour J-2 au jour J selon l'horloge`() = runBlocking {
-        db.races().insert(RaceEntity(name = "10 km de Sant Martí", date = "2026-03-12"))
+        db.races().insert(RaceEntity(name = "10 km de Saint André", date = "2026-03-12"))
         app.clock.set(LocalDateTime.of(2026, 3, 9, 20, 0))
         assertEquals(emptyList<String>(), RaceFlow.dueBriefs(app.container).map { it.name })
         app.clock.set(LocalDateTime.of(2026, 3, 10, 20, 0))
-        assertEquals(listOf("10 km de Sant Martí"), RaceFlow.dueBriefs(app.container).map { it.name })
+        assertEquals(listOf("10 km de Saint André"), RaceFlow.dueBriefs(app.container).map { it.name })
         app.clock.set(LocalDateTime.of(2026, 3, 13, 8, 0))
         assertEquals(emptyList<String>(), RaceFlow.dueBriefs(app.container).map { it.name })
     }

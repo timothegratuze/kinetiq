@@ -28,7 +28,7 @@ class ConversationLinksTest {
     fun tearDown() = dbs.forEach { it.close() }
 
     private fun debrief(conversationId: Long?) = ActivityDebriefEntity(
-        labelId = "9", date = "2026-10-18", sport = "Outdoor Run", title = "Sants", stats = "", details = "", keySession = true,
+        labelId = "9", date = "2026-10-18", sport = "Outdoor Run", title = "Vaise", stats = "", details = "", keySession = true,
         status = "coach", conversationId = conversationId,
     )
 
@@ -38,10 +38,10 @@ class ConversationLinksTest {
         val check = db.conversations().insert(ConversationEntity(title = "Check-in"))
         val analysis = db.conversations().insert(ConversationEntity(title = "Débrief"))
         val brief = db.conversations().insert(ConversationEntity(title = "Briefing"))
-        val review = db.conversations().insert(ConversationEntity(title = "Bilan de bloc : Sants"))
+        val review = db.conversations().insert(ConversationEntity(title = "Bilan de bloc : Vaise"))
         db.dailyChecks().upsert(DailyCheckEntity(date = "2026-10-18", summary = "", alerts = "", todayWorkouts = "", conversationId = check))
         db.debriefs().upsert(debrief(analysis))
-        val race = db.races().insert(RaceEntity(name = "Sants", date = "2026-10-18", briefConversationId = brief, blockReviewConversationId = review))
+        val race = db.races().insert(RaceEntity(name = "Vaise", date = "2026-10-18", briefConversationId = brief, blockReviewConversationId = review))
 
         listOf(check, analysis, brief, review).forEach { db.conversations().delete(it) }
 
@@ -54,9 +54,9 @@ class ConversationLinksTest {
     @Test
     fun `import, liens des courses et des debriefs suivis sur les numeros de la base`() = runBlocking {
         val source = memoryDb()
-        val brief = source.conversations().insert(ConversationEntity(title = "Briefing Sants", createdAt = 1))
-        val analysis = source.conversations().insert(ConversationEntity(title = "Débrief Sants", createdAt = 2))
-        source.races().insert(RaceEntity(name = "Sants", date = "2026-10-18", briefConversationId = brief, blockReviewConversationId = BLOCK_REVIEW_DELETED))
+        val brief = source.conversations().insert(ConversationEntity(title = "Briefing Vaise", createdAt = 1))
+        val analysis = source.conversations().insert(ConversationEntity(title = "Débrief Vaise", createdAt = 2))
+        source.races().insert(RaceEntity(name = "Vaise", date = "2026-10-18", briefConversationId = brief, blockReviewConversationId = BLOCK_REVIEW_DELETED))
         source.debriefs().upsert(debrief(analysis))
         val text = BackupManager(source, settings).export(includeConversations = true)
 
@@ -66,9 +66,9 @@ class ConversationLinksTest {
         BackupManager(target, settings).import(text, applySettings = false)
         val byTitle = target.conversations().all().associateBy { it.title }
         val race = target.races().all().single()
-        assertEquals(byTitle.getValue("Briefing Sants").id, race.briefConversationId)
+        assertEquals(byTitle.getValue("Briefing Vaise").id, race.briefConversationId)
         assertEquals(BLOCK_REVIEW_DELETED, race.blockReviewConversationId)
-        assertEquals(byTitle.getValue("Débrief Sants").id, target.debriefs().get("9")!!.conversationId)
+        assertEquals(byTitle.getValue("Débrief Vaise").id, target.debriefs().get("9")!!.conversationId)
 
         // Sans les discussions dans le fichier : aucun lien vers une discussion de la base cible.
         val bare = BackupManager(source, settings).export(includeConversations = false)
@@ -132,9 +132,9 @@ class ConversationLinksTest {
     @Test
     fun `import sans discussions - le lien d'un debrief deja present dans la base est garde`() = runBlocking {
         val source = memoryDb()
-        source.debriefs().upsert(debrief(source.conversations().insert(ConversationEntity(title = "Débrief Sants", createdAt = 2))))
+        source.debriefs().upsert(debrief(source.conversations().insert(ConversationEntity(title = "Débrief Vaise", createdAt = 2))))
         val target = memoryDb()
-        val own = target.conversations().insert(ConversationEntity(title = "Débrief Sants (ici)"))
+        val own = target.conversations().insert(ConversationEntity(title = "Débrief Vaise (ici)"))
         target.debriefs().upsert(debrief(own))
         BackupManager(target, settings).import(BackupManager(source, settings).export(includeConversations = false), applySettings = false)
         assertEquals(own, target.debriefs().get("9")!!.conversationId)

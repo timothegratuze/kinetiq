@@ -20,7 +20,7 @@ object RaceLabels {
 
     /**
      * Nom court : sans les précisions après un tiret (« — course A : 43:00-43:30 », « — accompagnement lent »), et
-     * sans majuscules partout (« CURSA SANT MARTÍ 10 km » → « Cursa Sant Martí 10 km »).
+     * sans majuscules partout (« CURSA SAINT ANDRÉ 10 km » → « Cursa Saint André 10 km »).
      */
     fun shortName(name: String): String {
         val parts = name.split(SEPARATOR)

@@ -56,7 +56,7 @@ class SuiviTest {
         assertEquals(listOf(null to "Une ligne sans intitulé reste entière."), DashboardText.infoSections("Une ligne sans intitulé reste entière."))
     }
 
-    private val semi = RaceEntity(id = 7, name = "Semi de Sitges", date = "2026-10-24", distanceKm = 21.1, priority = "B")
+    private val semi = RaceEntity(id = 7, name = "Semi d'Annecy", date = "2026-10-24", distanceKm = 21.1, priority = "B")
 
     @Test
     fun `objectif suggere depuis la prediction COROS`() {
@@ -81,9 +81,9 @@ class SuiviTest {
         assertFalse(GoalSuggestion.needsGoal(semi.copy(priority = "C"), today))
         assertFalse(GoalSuggestion.needsGoal(semi.copy(name = "Cursa i Caminada — accompagnement lent"), today))
         assertFalse(GoalSuggestion.needsGoal(semi.copy(distanceKm = null), today))
-        assertNull(GoalSuggestion.suggest(semi.copy(name = "Trail de Collserola", distanceKm = 25.0), predictions, today))
+        assertNull(GoalSuggestion.suggest(semi.copy(name = "Trail du Pilat", distanceKm = 25.0), predictions, today))
         // Distance hors standard : formule de Riegel depuis la distance la plus proche (semi pour 15 km).
-        val s = GoalSuggestion.suggest(semi.copy(name = "15 km de Gràcia", distanceKm = 15.0), predictions, today)!!
+        val s = GoalSuggestion.suggest(semi.copy(name = "15 km de Croix-Rousse", distanceKm = 15.0), predictions, today)!!
         assertTrue(s.explanation, s.explanation.startsWith("Prédiction COROS (Semi, convertie à 15,0 km)"))
         assertTrue(s.seconds in 3800..3900) // 5568 × (15 / 21,0975)^1,06 ≈ 3860 s
     }
@@ -97,7 +97,7 @@ class SuiviTest {
         assertTrue(GoalSuggestion.isValidGoal("39:45 · plaisir"))
         assertEquals("39:30 · finir fort", GoalSuggestion.cleaned("  39:30   · finir fort "))
         assertFalse(GoalSuggestion.isValidGoal("  "))
-        val race = com.timot.coroscoach.data.db.RaceEntity(name = "Sants 10 km", date = "2026-10-18", goal = "plaisir")
+        val race = com.timot.coroscoach.data.db.RaceEntity(name = "Vaise 10 km", date = "2026-10-18", goal = "plaisir")
         assertEquals("39:45 · plaisir", GoalSuggestion.applied(race, " 39:45 "))
         assertEquals("39:45", GoalSuggestion.applied(race.copy(goal = ""), "39:45"))
     }

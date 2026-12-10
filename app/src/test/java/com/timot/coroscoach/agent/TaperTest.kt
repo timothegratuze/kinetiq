@@ -106,7 +106,7 @@ class TaperTest {
 
     @Test
     fun `5 km, une semaine d'affutage jugee comme le modele de la charpente`() {
-        val race = RaceEntity(id = 2, name = "Jean Bouin", date = "2026-11-29", distanceKm = 5.0, priority = "A")
+        val race = RaceEntity(id = 2, name = "Jean Moulin", date = "2026-11-29", distanceKm = 5.0, priority = "A")
         val today = LocalDate.of(2026, 11, 20)
         val activities = usual(LocalDate.of(2026, 10, 20), LocalDate.of(2026, 11, 19))
         val plan = listOf(
@@ -114,7 +114,7 @@ class TaperTest {
             row("2026-11-24", "4x1000 @ 3:55", "45:00"),
             row("2026-11-26", "EF 36'", "36:00"),
             row("2026-11-28", "EF 25' + 4 lignes droites", "25:00"),
-            row("2026-11-29", "JEAN BOUIN 5 km — course A", "20:00"),
+            row("2026-11-29", "JEAN MOULIN 5 km — course A", "20:00"),
         )
         val a = Taper.assess(race, plan, activities, emptyList(), emptyList(), today)!!
         assertEquals(7L, a.days)

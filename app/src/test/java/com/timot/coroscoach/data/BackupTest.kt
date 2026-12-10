@@ -49,14 +49,14 @@ class BackupTest {
         source.profile().upsert(AthleteProfileEntity(goals = "Sub 40 au 10 km"))
         source.memories().insert(MemoryEntity(text = "Douleur genou gauche (oct. 2026)"))
         source.wellness().upsert(WellnessEntity("2026-10-14", feeling = Feeling.GOOD, fatigue = 2))
-        source.races().insert(RaceEntity(name = "CROS DE SANTS 10 km", date = "2026-10-18", briefConversationId = 3))
+        source.races().insert(RaceEntity(name = "CROS DE VAISE 10 km", date = "2026-10-18", briefConversationId = 3))
         source.metrics().upsert(DailyMetricEntity("2026-10-14", hrv = 83, sleepMinutes = 490))
         source.metrics().upsertActivities(listOf(ActivityLogEntity("1", "2026-10-13", "Outdoor Run", "3 x 2000 m", 4156)))
         source.strength().upsert(listOf(StrengthSessionEntity("2", "2026-10-11", tonnageKg = 4980.0, sets = 24, reps = 220, bodyweightSets = 8)))
-        val frameId = source.frames().insert(PlanFrameEntity(raceName = "CROS DE SANTS 10 km", raceDate = "2026-10-18", distance = "TEN_K", startDate = "2026-08-10", runDays = 4, baseKm = 30.0, peakKm = 38.0))
+        val frameId = source.frames().insert(PlanFrameEntity(raceName = "CROS DE VAISE 10 km", raceDate = "2026-10-18", distance = "TEN_K", startDate = "2026-08-10", runDays = 4, baseKm = 30.0, peakKm = 38.0))
         source.frames().insertWeeks(listOf(FrameWeekEntity(frameId, "2026-08-10", "BASE", targetKm = 30.0, longRunMaxMin = 80, keys = "THRESHOLD,LONG", why = "Base")))
-        val conv = source.conversations().insert(ConversationEntity(title = "Sants"))
-        source.messages().insert(MessageEntity(conversationId = conv, role = Role.USER, content = "Comment aborder Sants ?"))
+        val conv = source.conversations().insert(ConversationEntity(title = "Vaise"))
+        source.messages().insert(MessageEntity(conversationId = conv, role = Role.USER, content = "Comment aborder Vaise ?"))
 
         val text = BackupManager(source, settings).export(includeConversations = true)
         assertFalse(text.contains("api_key", ignoreCase = true))
@@ -78,7 +78,7 @@ class BackupTest {
         assertEquals(target.races().all().single().id, frame.raceId)
         assertEquals("THRESHOLD,LONG", target.frames().weeks(frame.id).single().keys)
         val importedConv = target.conversations().all().single()
-        assertEquals("Comment aborder Sants ?", target.messages().list(importedConv.id).single().content)
+        assertEquals("Comment aborder Vaise ?", target.messages().list(importedConv.id).single().content)
 
         // Second import : mémoire et courses non dupliquées.
         val again = manager.import(text, applySettings = false)

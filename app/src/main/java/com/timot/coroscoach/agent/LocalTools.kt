@@ -334,7 +334,7 @@ class LocalTools(
         Msg.functionTool(
             LABEL_SESSION,
             "Déclare le type d'une course ou d'une sortie vélo déjà faite quand son nom ne le dit pas : séance libre (COROS la nomme " +
-                "d'après le lieu, « Barcelone Course ») ou nom trompeur. L'app la renomme chez elle (« Fractionné 10 x 400 m · Barcelone Course », " +
+                "d'après le lieu, « Lyon Course ») ou nom trompeur. L'app la renomme chez elle (« Fractionné 10 x 400 m · Lyon Course », " +
                 "jamais dans COROS), la reclasse (séance clé, repère de VMA, courbes de foulée) et relit ses tours (2 appels COROS). Les " +
                 "répétitions ne comptent que si la montre les a enregistrées en tours : le résultat dit si elles ont été repérées. " +
                 "kind = ${SessionLabels.NONE} retire l'étiquette. N'étiquette que ce que l'athlète a dit avoir fait.",

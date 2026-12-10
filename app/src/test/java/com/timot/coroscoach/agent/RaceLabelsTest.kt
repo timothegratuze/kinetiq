@@ -15,9 +15,9 @@ class RaceLabelsTest {
 
     @Test
     fun `nom court sans precisions ni majuscules partout`() {
-        assertEquals("Cursa Sant Martí 10 km", RaceLabels.shortName("CURSA SANT MARTÍ 10 km — course A : 43:00-43:30"))
-        assertEquals("Cros de Sants 10 km", RaceLabels.shortName("CROS DE SANTS 10 km — course B : pacing imposé"))
-        assertEquals("Cursa i Caminada Lluís Companys", RaceLabels.shortName("Cursa i Caminada Lluís Companys — accompagnement lent"))
+        assertEquals("Cursa Saint André 10 km", RaceLabels.shortName("CURSA SAINT ANDRÉ 10 km — course A : 43:00-43:30"))
+        assertEquals("Cros de Vaise 10 km", RaceLabels.shortName("CROS DE VAISE 10 km — course B : pacing imposé"))
+        assertEquals("Cursa i Caminada Louis Pradel", RaceLabels.shortName("Cursa i Caminada Louis Pradel — accompagnement lent"))
         assertEquals("Semi Nantes 2026", RaceLabels.shortName("Semi Nantes 2026"))
         assertEquals("Trail des Calanques — édition nocturne", RaceLabels.shortName("Trail des Calanques — édition nocturne"))
     }
@@ -34,28 +34,28 @@ class RaceLabelsTest {
 
     @Test
     fun `objectif et priorite lus dans le nom`() {
-        assertEquals("43:00-43:30", RaceLabels.goalFromName("CURSA SANT MARTÍ 10 km — course A : 43:00-43:30", 10.0))
-        assertEquals("1h35", RaceLabels.goalFromName("Semi de Barcelone 1h35", 21.0975))
+        assertEquals("43:00-43:30", RaceLabels.goalFromName("CURSA SAINT ANDRÉ 10 km — course A : 43:00-43:30", 10.0))
+        assertEquals("1h35", RaceLabels.goalFromName("Semi de Lyon 1h35", 21.0975))
         // Allure de course, pas un temps visé.
-        assertNull(RaceLabels.goalFromName("CROS DE SANTS 10 km — pacing ~4:20-4:25/km", 10.0))
+        assertNull(RaceLabels.goalFromName("CROS DE VAISE 10 km — pacing ~4:20-4:25/km", 10.0))
         assertNull(RaceLabels.goalFromName("Cursa — course A : 43:00", null))
-        assertEquals(RacePriority.A, RaceDetector.priority("CURSA SANT MARTÍ 10 km — course A : 43:00-43:30"))
+        assertEquals(RacePriority.A, RaceDetector.priority("CURSA SAINT ANDRÉ 10 km — course A : 43:00-43:30"))
         assertNull(RaceDetector.priority("Semi Nantes 2026"))
     }
 
     @Test
     fun `course objectif, la meme pour l'ecran et le coach`() {
-        val stale = AthleteProfileEntity(targetRace = "Cros de Sants 10 km", targetDate = "2026-10-18")
+        val stale = AthleteProfileEntity(targetRace = "Cros de Vaise 10 km", targetDate = "2026-10-18")
         val races = listOf(
             RaceEntity(id = 1, name = "Cursa i Caminada — accompagnement lent", date = "2026-10-24", priority = RacePriority.C),
-            RaceEntity(id = 2, name = "CURSA SANT MARTÍ 10 km — course A : 43:00-43:30", date = "2026-11-15", priority = RacePriority.A, goal = "43:00-43:30"),
+            RaceEntity(id = 2, name = "CURSA SAINT ANDRÉ 10 km — course A : 43:00-43:30", date = "2026-11-15", priority = RacePriority.A, goal = "43:00-43:30"),
         )
         assertEquals(2L, RaceLabels.nextTarget(races, today)!!.id)
         val effective = RaceLabels.effectiveProfile(stale, races, today)!!
-        assertEquals("Cursa Sant Martí 10 km (objectif 43:00-43:30)" to "2026-11-15", effective.targetRace to effective.targetDate)
+        assertEquals("Cursa Saint André 10 km (objectif 43:00-43:30)" to "2026-11-15", effective.targetRace to effective.targetDate)
         // Lanceur « Créer un plan » : prérempli avec la course A, pas avec la course périmée du profil.
         val plan = Starters.prefill(Starters.PLAN, effective)
-        assertEquals("Cursa Sant Martí 10 km (objectif 43:00-43:30)" to "2026-11-15", plan["goal"] to plan["date"])
+        assertEquals("Cursa Saint André 10 km (objectif 43:00-43:30)" to "2026-11-15", plan["goal"] to plan["date"])
         // Course A et objectif à venir différent dans le profil : la course A, à l'écran comme pour le coach.
         val fresh = stale.copy(targetRace = "Marathon de Valence", targetDate = "2026-12-06")
         assertEquals(2L, RaceLabels.target(fresh, races, today)!!.race!!.id)

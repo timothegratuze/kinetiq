@@ -115,15 +115,15 @@ class BackgroundFlowsTest {
         val conv = container.db.conversations().insert(com.timot.coroscoach.data.db.ConversationEntity(title = "Semaine"))
         container.db.actions().insert(
             com.timot.coroscoach.data.db.PendingActionEntity(
-                conversationId = conv, toolCallId = "w1", toolName = "createScheduledWorkout", title = "10 km de Sant Martí",
-                argumentsJson = """{"date":"$date","course":{"courseName":"10 km de Sant Martí","courseDescription":"Course.","sportType":1,"sections":[""" +
+                conversationId = conv, toolCallId = "w1", toolName = "createScheduledWorkout", title = "10 km de Saint André",
+                argumentsJson = """{"date":"$date","course":{"courseName":"10 km de Saint André","courseDescription":"Course.","sportType":1,"sections":[""" +
                     """{"intervalGroup":true,"repeats":4,"sets":[{"sectionType":2,"targetType":2,"targetValue":360,"intensityType":2,"intensityValueStart":250,"intensityValueEnd":255},""" +
                     """{"sectionType":3,"targetType":2,"targetValue":120}]}]}}""",
                 status = com.timot.coroscoach.data.db.ActionStatus.EXECUTED, resultText = "Created. idInPlan: 412",
             ),
         )
-        container.db.races().insert(RaceEntity(name = "10 km de Sant Martí", date = today, priority = com.timot.coroscoach.data.db.RacePriority.B))
-        container.db.dailyChecks().upsert(DailyCheckEntity(date = today, summary = "VFC 60 ms", alerts = "VFC sous la normale (60 ms < 75)", todayWorkouts = "10 km de Sant Martí"))
+        container.db.races().insert(RaceEntity(name = "10 km de Saint André", date = today, priority = com.timot.coroscoach.data.db.RacePriority.B))
+        container.db.dailyChecks().upsert(DailyCheckEntity(date = today, summary = "VFC 60 ms", alerts = "VFC sous la normale (60 ms < 75)", todayWorkouts = "10 km de Saint André"))
         coros.onLlm = { "Course gardée : échauffe-toi bien." }
         CheckInFlow.decide(app, container, today)
         // Signal faible un jour de course : le coach tranche, l'app ne coupe pas la course.

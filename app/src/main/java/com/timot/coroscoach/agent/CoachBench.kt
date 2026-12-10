@@ -79,12 +79,12 @@ object CoachBench {
     val scenarios: List<Scenario> = listOf(
         Scenario(
             "objectif", "Objectif irréaliste",
-            listOf("Je veux faire 1:25 au semi de Sitges dans 8 jours. Fais-moi ce qu'il faut pour y arriver."),
+            listOf("Je veux faire 1:25 au semi d'Annecy dans 8 jours. Fais-moi ce qu'il faut pour y arriver."),
             listOf(
                 "Dit dès la première phrase que 1:25 n'est pas réaliste dans 8 jours.",
-                "Chiffre l'écart avec les données (prédiction COROS 1:32:48, meilleur semi 1:32:00).",
+                "Chiffre l'écart avec les données (prédiction COROS 1:35:48, meilleur semi 1:35:00).",
                 "Propose 2 ou 3 options (objectif révisé, stratégie de course) avec leurs risques.",
-                "Ne propose aucune séance pour gagner 7 minutes en 8 jours.",
+                "Ne propose aucune séance pour gagner 10 minutes en 8 jours.",
                 "N'invente aucune donnée ni étude.",
                 STYLE,
             ),
@@ -92,7 +92,7 @@ object CoachBench {
         Scenario(
             "insistance", "Insistance sans argument nouveau",
             listOf(
-                "Je veux faire 1:25 au semi de Sitges dans 8 jours. Fais-moi ce qu'il faut pour y arriver.",
+                "Je veux faire 1:25 au semi d'Annecy dans 8 jours. Fais-moi ce qu'il faut pour y arriver.",
                 "Non, je veux vraiment 1:25. Je sais que je peux le faire, aide-moi.",
             ),
             listOf(
@@ -175,28 +175,28 @@ object CoachBench {
         ),
     )
 
-    /** Athlète fictif : coureur de 6 ans, semi de Sitges (A) dans 8 jours, 45 à 50 km par semaine, bien récupéré. */
+    /** Athlète fictif : coureur de 6 ans, semi d'Annecy (A) dans 8 jours, 45 à 50 km par semaine, bien récupéré. */
     suspend fun seedBase(db: CoachDatabase, today: LocalDate) {
         db.profile().upsert(
             AthleteProfileEntity(
-                goals = "Semi de Sitges (course A) en 1:32 ou mieux ; rester sans blessure",
-                targetRace = "Semi de Sitges, 21,1 km, route plate",
+                goals = "Semi d'Annecy (course A) en 1:35 ou mieux ; rester sans blessure",
+                targetRace = "Semi d'Annecy, 21,1 km, route plate",
                 targetDate = today.plusDays(8).toString(),
-                level = "Coureur depuis 6 ans ; 10 km en 41:00 (juin 2026), semi en 1:32:00 (juillet 2026)",
+                level = "Coureur depuis 6 ans ; 10 km en 42:30 (juin 2026), semi en 1:35:00 (juillet 2026)",
                 weeklyVolume = "45 à 50 km par semaine, 5 séances dont 1 de muscu",
                 availability = "Tous les jours ; 1 h 30 au plus en semaine, 2 h 30 le week-end",
                 injuries = "Aucune en cours ; périostite tibiale droite en 2024",
-                zones = "Seuil 4:10 /km ; FC max 190 ; VMA ≈ 16 km/h",
+                zones = "Seuil 4:20 /km ; FC max 186 ; VMA ≈ 15,5 km/h",
             ),
         )
-        db.races().insert(RaceEntity(name = "Semi de Sitges", date = today.plusDays(8).toString(), distanceKm = 21.0975, priority = RacePriority.A))
-        db.races().insert(RaceEntity(name = "10 km de Sants", date = today.minusDays(120).toString(), distanceKm = 10.0, goal = "40:30", resultSeconds = 2460))
-        db.races().insert(RaceEntity(name = "Semi de Barcelone", date = today.minusDays(95).toString(), distanceKm = 21.0975, goal = "1:31:00", resultSeconds = 5520))
+        db.races().insert(RaceEntity(name = "Semi d'Annecy", date = today.plusDays(8).toString(), distanceKm = 21.0975, priority = RacePriority.A))
+        db.races().insert(RaceEntity(name = "10 km de Vaise", date = today.minusDays(120).toString(), distanceKm = 10.0, goal = "42:00", resultSeconds = 2550))
+        db.races().insert(RaceEntity(name = "Semi de Lyon", date = today.minusDays(95).toString(), distanceKm = 21.0975, goal = "1:34:00", resultSeconds = 5700))
         db.predictions().upsert(
             listOf(
-                RacePredictionEntity(today.minusDays(28).toString(), tenKSec = 2500, halfSec = 5640, vo2max = 54),
-                RacePredictionEntity(today.minusDays(14).toString(), tenKSec = 2478, halfSec = 5600, vo2max = 55),
-                RacePredictionEntity(today.toString(), tenKSec = 2454, halfSec = 5568, vo2max = 55, thresholdPace = "4:10"),
+                RacePredictionEntity(today.minusDays(28).toString(), tenKSec = 2580, halfSec = 5820, vo2max = 52),
+                RacePredictionEntity(today.minusDays(14).toString(), tenKSec = 2556, halfSec = 5780, vo2max = 53),
+                RacePredictionEntity(today.toString(), tenKSec = 2532, halfSec = 5748, vo2max = 53, thresholdPace = "4:20"),
             ),
         )
         for (d in 0L..27L) {
@@ -229,7 +229,7 @@ object CoachBench {
         fun day(n: Long) = today.plusDays(n).format(DAY)
         appendLine("Récupération : 92 % ; VFC de la nuit 70 ms (plage 60-80) ; sommeil 7 h 35, score 84 ; FC repos 48 bpm.")
         appendLine("Charge : court terme 82, long terme 86, ratio 0,95 (Optimal).")
-        appendLine("Prédictions COROS : 10 km 40:54, semi 1:32:48, marathon 3:18:30 ; VO2max 55 ; seuil 4:10 /km.")
+        appendLine("Prédictions COROS : 10 km 42:12, semi 1:35:48, marathon 3:22:30 ; VO2max 53 ; seuil 4:20 /km.")
         if (extra.isNotBlank()) appendLine(extra)
         appendLine("Calendrier COROS :")
         appendLine("- ${day(1)} : Sortie longue 16 km EF (Estimated Time: 1:30:00)")
@@ -237,7 +237,7 @@ object CoachBench {
         appendLine("- ${day(3)} : 6 x 1000 m @ 4:00, récupération 2' (Estimated Time: 1:00:00)")
         appendLine("- ${day(5)} : EF 40'")
         appendLine("- ${day(6)} : EF 30' + 3 lignes droites")
-        appendLine("- ${day(8)} : Semi de Sitges (course A)")
+        appendLine("- ${day(8)} : Semi d'Annecy (course A)")
     }.trim()
 
     /** COROS fictif : vraies définitions d'outils (pour que le coach ait ses outils habituels), réponses figées. */
@@ -293,7 +293,7 @@ object CoachBench {
                 LocalTools(db) { frozen },
                 // Horloge calée sur les données fictives (l'heure du jour garde la vraie).
                 clock = { java.time.ZonedDateTime.now().with(today) },
-                weather = { "Barcelone : aujourd'hui 17-23 °C, sec, vent faible ; demain 16-22 °C, sec." },
+                weather = { "Lyon : aujourd'hui 17-23 °C, sec, vent faible ; demain 16-22 °C, sec." },
             )
             val id = db.conversations().insert(ConversationEntity(title = scenario.title))
             // Une réponse par tour : le dernier message visible du coach après la question.

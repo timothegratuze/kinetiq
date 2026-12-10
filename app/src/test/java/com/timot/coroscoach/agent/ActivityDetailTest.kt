@@ -115,7 +115,7 @@ class ActivityDetailTest {
 
     @Test
     fun `sortie libre, tours au km dans les tours de la montre`() {
-        // Format constaté le 21/10/2026 (« Barcelone Course ») : pas de type 10, un tour de montre par km (type 2).
+        // Format constaté le 21/10/2026 (« Lyon Course ») : pas de type 10, un tour de montre par km (type 2).
         val auto = (0 until 8).map { lap(338, 134 + it) } + lap(342, 145, km = 0.87)
         val text = """{"lapGroups":[${laps(2, auto)},${laps(11, listOf(lap(338, 140, km = 5.0), lap(342, 145, km = 3.87)))},${laps(-1, listOf(lap(339, 140, km = 8.87)))}]}"""
         val (km, structured) = LapAnalysis.split(text)

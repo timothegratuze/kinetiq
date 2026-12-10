@@ -10,9 +10,9 @@ import org.junit.Test
 class StartersTest {
     @Test
     fun `plan a trous, prerempli depuis le profil`() {
-        val profile = AthleteProfileEntity(targetRace = "Marathon de Barcelone", targetDate = "2027-03-07", level = "3h28 en 2025")
+        val profile = AthleteProfileEntity(targetRace = "Marathon de Lyon", targetDate = "2027-03-07", level = "3h28 en 2025")
         val values = Starters.prefill(Starters.PLAN, profile).toMutableMap()
-        assertEquals("Marathon de Barcelone", values["goal"])
+        assertEquals("Marathon de Lyon", values["goal"])
         assertEquals(listOf("availability"), Starters.missing(Starters.PLAN, values).map { it.key })
 
         val holed = Starters.assemble(Starters.PLAN, values)
@@ -23,7 +23,7 @@ class StartersTest {
         values["availability"] = "5 séances, sortie longue le dimanche"
         val full = Starters.assemble(Starters.PLAN, values)
         assertFalse(Starters.hasHoles(full, Starters.PLAN))
-        assertTrue(full.startsWith("Construis-moi un plan d'entraînement complet.\nObjectif : Marathon de Barcelone"))
+        assertTrue(full.startsWith("Construis-moi un plan d'entraînement complet.\nObjectif : Marathon de Lyon"))
     }
 
     @Test

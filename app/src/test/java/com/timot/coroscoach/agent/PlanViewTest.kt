@@ -43,8 +43,8 @@ class PlanViewTest {
         assertFalse(PlanView.isKey(row("Renfo gainage", details = "Estimated Time: 1:40:00")))
         // La veille de course reste une séance facile ; la course elle-même est une séance clé.
         assertFalse(PlanView.isKey(row("20' très facile + 3 lignes droites (veille de course)", details = "Estimated Time: 24:00")))
-        assertTrue(PlanView.isKey(row("CROS DE SANTS 10 km — course B : pacing imposé", details = "Estimated Time: 44:00")))
-        assertFalse(PlanView.isKey(row("Cursa i Caminada Lluís Companys — accompagnement lent", details = "Estimated Time: 1:15:00")))
+        assertTrue(PlanView.isKey(row("CROS DE VAISE 10 km — course B : pacing imposé", details = "Estimated Time: 44:00")))
+        assertFalse(PlanView.isKey(row("Cursa i Caminada Louis Pradel — accompagnement lent", details = "Estimated Time: 1:15:00")))
     }
 
     @Test

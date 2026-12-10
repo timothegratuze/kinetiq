@@ -12,7 +12,7 @@ import java.time.LocalDate
 
 /** Ultra en boucles : objectif en boucles, plan par boucle, type de course à part, repères donnés au coach. */
 class BackyardTest {
-    private fun race(name: String = "Backyard de Barcelone", km: Double? = 100.0, sport: String = Backyard.SPORT) =
+    private fun race(name: String = "Backyard de Lyon", km: Double? = 100.0, sport: String = Backyard.SPORT) =
         RaceEntity(id = 1, name = name, date = "2027-05-08", distanceKm = km, sport = sport, priority = RacePriority.A)
 
     @Test
@@ -24,13 +24,13 @@ class BackyardTest {
         assertNull(Backyard.plan(race(km = null)))
         assertNull(Backyard.plan(race(name = "100 km de Millau", sport = "run")))
         // Reconnu au nom, comme dans le calendrier COROS.
-        assertTrue(Backyard.isBackyard("", "Backyard Ultra Barcelona"))
+        assertTrue(Backyard.isBackyard("", "Backyard Ultra Lyon"))
         assertEquals(15, Backyard.plan(race(name = "Backyard Ultra", sport = "run"))!!.loops)
     }
 
     @Test
     fun `ni route ni trail - pas de temps vise ni d'allure continue`() {
-        val r = race(name = "Backyard Ultra Barcelona")
+        val r = race(name = "Backyard Ultra Lyon")
         assertFalse(GoalSuggestion.isRoadRun(r))
         assertFalse(RaceHistory.isTrail(r))
         assertEquals(RaceHistory.Kind.OTHER, RaceHistory.kind(r))
@@ -76,7 +76,7 @@ class BackyardTest {
         assertTrue(Backyard.guidance(race(km = null)).contains("Objectif en boucles non renseigné"))
         // Dans le contexte seulement quand une telle course est à venir.
         val context = Prompts.context(
-            now = java.time.ZonedDateTime.of(2026, 11, 18, 9, 0, 0, 0, java.time.ZoneId.of("Europe/Madrid")),
+            now = java.time.ZonedDateTime.of(2026, 11, 18, 9, 0, 0, 0, java.time.ZoneId.of("Europe/Paris")),
             profile = null, memories = emptyList(), weeklies = emptyList(), wellness = emptyList(), debriefs = emptyList(), races = emptyList(),
             weather = null, snapshot = null, corosAvailable = false, raceFormat = text,
         )

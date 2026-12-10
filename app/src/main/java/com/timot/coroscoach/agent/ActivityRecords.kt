@@ -120,8 +120,8 @@ object KeySession {
     )
 
     /**
-     * Nom donné par COROS à une séance libre : le lieu suivi du sport (« Barcelone Course »), seul ou après une étiquette
-     * (« Footing · Barcelone Course »). Son « Course » n'est pas une compétition : retiré avant de chercher les mots clés.
+     * Nom donné par COROS à une séance libre : le lieu suivi du sport (« Lyon Course »), seul ou après une étiquette
+     * (« Footing · Lyon Course »). Son « Course » n'est pas une compétition : retiré avant de chercher les mots clés.
      */
     private val DEFAULT_NAME = Regex("""(^|\s·\s)\p{Lu}[\p{L}'’ -]*\s+Course( à pied)?$""")
 

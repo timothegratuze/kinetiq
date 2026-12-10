@@ -18,7 +18,7 @@ data class DetectedRace(
 
 /**
  * Repère les courses parmi les séances planifiées, d'après leur nom
- * (ex. « CROS DE SANTS 10 km — course B : pacing imposé », « Cursa i Caminada … »).
+ * (ex. « CROS DE VAISE 10 km — course B : pacing imposé », « Cursa i Caminada … »).
  */
 object RaceDetector {
     private val KEYWORDS = Regex(

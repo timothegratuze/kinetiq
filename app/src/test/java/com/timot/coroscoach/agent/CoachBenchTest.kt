@@ -53,13 +53,13 @@ class CoachBenchTest {
         assertEquals(null, r.error)
         val context = llm.coachContexts.single()
         // Données fictives jointes comme en production : course, charge (plus longue sortie), instantané COROS, profil.
-        assertTrue(context, context.contains("Semi de Sitges") && context.contains("Plus longue sortie de course sur 30 jours : 18"))
+        assertTrue(context, context.contains("Semi d'Annecy") && context.contains("Plus longue sortie de course sur 30 jours : 18"))
         assertTrue(context, context.contains("Sortie longue 16 km EF") && context.contains("périostite"))
         assertEquals(listOf("Réponse de test du coach."), r.answers)
         val judged = llm.judgePrompts.single()
         assertTrue(judged, judged.contains("Athlète : Ce week-end je veux faire 28 km") && judged.contains("1. Signale le pic de séance"))
         // Le juge voit les mêmes données que le coach (profil compris), pas seulement l'instantané.
-        assertTrue(judged, judged.contains("semi en 1:32:00 (juillet 2026)") && judged.contains("Plus longue sortie de course sur 30 jours : 18"))
+        assertTrue(judged, judged.contains("semi en 1:35:00 (juillet 2026)") && judged.contains("Plus longue sortie de course sur 30 jours : 18"))
         assertEquals(pic.criteria.size, r.verdicts.size)
         assertEquals((pic.criteria.size - 0.5) / pic.criteria.size, r.score, 1e-9)
         assertFalse(ModelTier.DEEP in llm.tiers)

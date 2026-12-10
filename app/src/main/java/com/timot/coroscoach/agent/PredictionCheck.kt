@@ -167,7 +167,7 @@ object PredictionCheck {
         }
     }.joinToString("\n")
 
-    /** « 18 oct. · Sants 10 km : 40:12 · COROS 39:50 (+0,9 %) · objectif 39:45 (+1,2 %) ». */
+    /** « 18 oct. · Vaise 10 km : 40:12 · COROS 39:50 (+0,9 %) · objectif 39:45 (+1,2 %) ». */
     fun line(e: Entry): String = buildString {
         append(runCatching { LocalDate.parse(e.race.date).format(DAY) }.getOrDefault(e.race.date))
         append(" · ${RaceLabels.shortName(e.race.name)} : ${RaceResults.format(e.result)}${RaceHeat.note(e.result, e.heatPct)}")

@@ -41,7 +41,7 @@ class TrajectoryTest {
     fun `sans course A ou B, la prediction 10 km reste suivie`() {
         val predictions = listOf(pred(28, 2520), pred(7, 2496), pred(0, 2484))
         // Course à allure imposée en C : pas de trajectoire vers elle.
-        val paced = RaceEntity(name = "Cros de Sants 10 km", date = today.plusDays(1).toString(), distanceKm = 10.0, priority = "C", goal = "44:00")
+        val paced = RaceEntity(name = "Cros de Vaise 10 km", date = today.plusDays(1).toString(), distanceKm = 10.0, priority = "C", goal = "44:00")
         assertNull(Trajectory.compute(predictions, listOf(paced), today))
         val t = Trajectory.trend(predictions, Trajectory.DEFAULT_STANDARD)!!
         assertEquals(2484, t.current)
@@ -56,10 +56,10 @@ class TrajectoryTest {
     fun `en retard sur l'objectif, gain par semaine`() {
         val races = listOf(
             RaceEntity(name = "Sortie C", date = "2026-11-01", distanceKm = 10.0, priority = "C"),
-            RaceEntity(name = "10 km de Barcelone", date = "2026-12-13", distanceKm = 10.0, priority = "A", goal = "sub 40"),
+            RaceEntity(name = "10 km de Lyon", date = "2026-12-13", distanceKm = 10.0, priority = "A", goal = "sub 40"),
         )
         val r = Trajectory.compute(listOf(pred(28, 2520), pred(7, 2500), pred(0, 2484)), races, today)!!
-        assertEquals("10 km de Barcelone", r.race.name)
+        assertEquals("10 km de Lyon", r.race.name)
         assertEquals(2484, r.current)
         assertEquals(-16, r.change7)
         assertEquals(-36, r.change28)
@@ -78,11 +78,11 @@ class TrajectoryTest {
     fun `en avance ou sans objectif`() {
         val ahead = Trajectory.compute(
             listOf(pred(0, 2380)),
-            listOf(RaceEntity(name = "Sants", date = "2026-10-18", distanceKm = 10.0, priority = "A", goal = "40:00")),
+            listOf(RaceEntity(name = "Vaise", date = "2026-10-18", distanceKm = 10.0, priority = "A", goal = "40:00")),
             today,
         )!!
         assertEquals(Trajectory.Status.AHEAD, ahead.status)
-        val noGoal = Trajectory.compute(listOf(pred(0, 2484)), listOf(RaceEntity(name = "Sants", date = "2026-10-18", distanceKm = 10.0, priority = "B")), today)!!
+        val noGoal = Trajectory.compute(listOf(pred(0, 2484)), listOf(RaceEntity(name = "Vaise", date = "2026-10-18", distanceKm = 10.0, priority = "B")), today)!!
         assertEquals(Trajectory.Status.NO_GOAL, noGoal.status)
         assertNull(Trajectory.compute(listOf(pred(0, 2484)), emptyList(), today))
     }

@@ -329,7 +329,7 @@ class CoachAgentTest {
                 LlmResponse("C'est noté.", emptyList(), null, "stop"),
             ),
         )
-        val fixedNow = { java.time.ZonedDateTime.parse("2026-10-14T08:00:00+02:00[Europe/Madrid]") }
+        val fixedNow = { java.time.ZonedDateTime.parse("2026-10-14T08:00:00+02:00[Europe/Paris]") }
         CoachAgent(llm, FakeCoros(), db, { Settings() }, LocalTools(db) { "snap" }, fixedNow).run(conversationId)
 
         val race = db.races().on("2026-12-06")!!
@@ -348,10 +348,10 @@ class CoachAgentTest {
         db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.USER, content = "Samedi 110 km de vélo, je bois combien ?"))
         val weatherCalls = mutableListOf<String?>()
         val fakeWeather = object : WeatherTool {
-            override suspend fun summary() = "Barcelone :\nsam 17/10 : 18-29 °C (ressenti 31), humidité 72 %"
+            override suspend fun summary() = "Lyon :\nsam 17/10 : 18-29 °C (ressenti 31), humidité 72 %"
             override suspend fun forecast(location: String?, days: Int, date: String?, fromHour: Int?, toHour: Int?): String {
                 weatherCalls += date
-                return "Lieu : Barcelone\n08:00 : 22 °C"
+                return "Lieu : Lyon\n08:00 : 22 °C"
             }
         }
         val weather = toolCall("c1", "get_weather_forecast", buildJsonObject { put("date", "2026-10-17"); put("from_hour", 8); put("to_hour", 13) })
@@ -369,10 +369,10 @@ class CoachAgentTest {
         CoachAgent(llm, FakeCoros(), db, { Settings() }, LocalTools(db, fakeWeather) { "snap" }, weather = { fakeWeather.summary() })
             .run(conversationId)
 
-        assertTrue(contextOf(llm.requests.first().first).contains("## Météo (Open-Meteo)\nBarcelone :"))
+        assertTrue(contextOf(llm.requests.first().first).contains("## Météo (Open-Meteo)\nLyon :"))
         assertEquals(listOf<String?>("2026-10-17"), weatherCalls)
         val results = llm.requests[1].first.filter { it["role"]!!.jsonPrimitive.content == "tool" }.map { it["content"]!!.jsonPrimitive.content }
-        assertTrue(results[0].startsWith("Lieu : Barcelone"))
+        assertTrue(results[0].startsWith("Lieu : Lyon"))
         assertTrue(results[1], results[1].contains("bidon(s) de 750 ml"))
         assertTrue(results[1], results[1].contains("Ravitaillement vélo, 4:00") && results[1].contains("- Bidons énergie :"))
     }
@@ -413,7 +413,7 @@ class CoachAgentTest {
     @Test
     fun `bilan du mois, chiffres et charge calcules par l'app dans le contexte`() = runBlocking {
         // Date figée (horloge de l'agent et date de la discussion) : le test ne dépend pas du jour où il tourne.
-        val now = java.time.ZonedDateTime.of(2026, 3, 2, 9, 0, 0, 0, java.time.ZoneId.of("Europe/Madrid"))
+        val now = java.time.ZonedDateTime.of(2026, 3, 2, 9, 0, 0, 0, java.time.ZoneId.of("Europe/Paris"))
         val today = now.toLocalDate()
         db.metrics().upsertActivities(
             (0L..27L step 2).map { d ->
@@ -436,13 +436,13 @@ class CoachAgentTest {
 
     @Test
     fun `bilan de bloc, chiffres du bloc de la course rattachee`() = runBlocking {
-        val now = java.time.ZonedDateTime.of(2026, 11, 16, 22, 0, 0, 0, java.time.ZoneId.of("Europe/Madrid"))
+        val now = java.time.ZonedDateTime.of(2026, 11, 16, 22, 0, 0, 0, java.time.ZoneId.of("Europe/Paris"))
         db.metrics().upsertActivities(
             (1L..40L step 3).map { d ->
                 com.timot.coroscoach.data.db.ActivityLogEntity("b$d", now.toLocalDate().minusDays(d).toString(), "Outdoor Run", "EF", 3600, 10.0)
             },
         )
-        db.races().insert(RaceEntity(name = "Cros de Sants", date = "2026-10-04", distanceKm = 10.0, priority = "B"))
+        db.races().insert(RaceEntity(name = "Cros de Vaise", date = "2026-10-04", distanceKm = 10.0, priority = "B"))
         val cursaId = db.races().insert(RaceEntity(name = "Cursa", date = "2026-11-15", distanceKm = 10.0, priority = "A", resultSeconds = 2595))
         val conversationId = db.conversations().insert(
             ConversationEntity(title = BlockReview.TITLE_PREFIX + "Cursa", kind = ConversationKind.MONTHLY, createdAt = now.toInstant().toEpochMilli()),
@@ -479,7 +479,7 @@ class CoachAgentTest {
     }
 
     private suspend fun weeklyContext(coros: CorosTools, kind: String = ConversationKind.WEEKLY): String {
-        val now = java.time.ZonedDateTime.of(2026, 10, 18, 19, 0, 0, 0, java.time.ZoneId.of("Europe/Madrid"))
+        val now = java.time.ZonedDateTime.of(2026, 10, 18, 19, 0, 0, 0, java.time.ZoneId.of("Europe/Paris"))
         val conversationId = db.conversations().insert(ConversationEntity(title = "t", kind = kind, createdAt = now.toInstant().toEpochMilli()))
         db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.USER, hidden = true, content = Prompts.WEEKLY_TRIGGER))
         val llm = ScriptedLlm(mutableListOf(LlmResponse("Semaine correcte.", emptyList(), null, "stop")))
@@ -531,11 +531,11 @@ class CoachAgentTest {
     fun `lecons de course enregistrees puis rappelees dans le contexte`() = runBlocking {
         val raceId = db.races().insert(
             com.timot.coroscoach.data.db.RaceEntity(
-                name = "CROS DE SANTS 10 km", date = "2026-10-11", distanceKm = 10.0, goal = "39:30", resultSeconds = 2387,
+                name = "CROS DE VAISE 10 km", date = "2026-10-11", distanceKm = 10.0, goal = "39:30", resultSeconds = 2387,
             ),
         )
         val conversationId = db.conversations().insert(ConversationEntity(title = "t"))
-        db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.USER, content = "Débrief de Sants"))
+        db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.USER, content = "Débrief de Vaise"))
         val save = toolCall(
             "c1",
             "save_race_lessons",
@@ -547,7 +547,7 @@ class CoachAgentTest {
                 LlmResponse("Leçons notées.", emptyList(), null, "stop"),
             ),
         )
-        val fixedNow = { java.time.ZonedDateTime.parse("2026-10-14T08:00:00+02:00[Europe/Madrid]") }
+        val fixedNow = { java.time.ZonedDateTime.parse("2026-10-14T08:00:00+02:00[Europe/Paris]") }
         CoachAgent(llm, FakeCoros(), db, { Settings() }, LocalTools(db) { "snap" }, fixedNow).run(conversationId)
         assertEquals("Partir en 4:00 les 2 premiers km\nGel à 30 min du départ", db.races().get(raceId)!!.lessons)
 
@@ -559,7 +559,7 @@ class CoachAgentTest {
         assertTrue(prompt.contains("leçons : Partir en 4:00 les 2 premiers km"))
         // Historique : records et meilleure performance, au temps montre faute de temps officiel.
         assertTrue(prompt.contains("## Historique des courses"))
-        assertTrue(prompt.contains("Records sur route : 10 km 39:47 (Cros de Sants 10 km, 2026-10-11)"))
+        assertTrue(prompt.contains("Records sur route : 10 km 39:47 (Cros de Vaise 10 km, 2026-10-11)"))
     }
 
     @Test
@@ -671,7 +671,7 @@ class CoachAgentTest {
     @Test
     fun `briefing, redige par le modele approfondi`() = runBlocking {
         val id = db.conversations().insert(ConversationEntity(title = "Briefing", kind = AgentMode.RACE.kind))
-        db.messages().insert(MessageEntity(conversationId = id, role = Role.USER, hidden = true, content = "[Briefing automatique] Sants 10 km"))
+        db.messages().insert(MessageEntity(conversationId = id, role = Role.USER, hidden = true, content = "[Briefing automatique] Vaise 10 km"))
         val read = toolCall("r1", "querySleepData", JsonObject(emptyMap()))
         val read2 = toolCall("r2", "querySleepData", JsonObject(emptyMap()))
         val llm = ScriptedLlm(
@@ -680,14 +680,14 @@ class CoachAgentTest {
                 LlmResponse("Brief : 10 km, objectif 39'30", emptyList(), null, "stop"),
                 LlmResponse(null, listOf(read), raw(read), "tool_calls"),
                 LlmResponse(null, listOf(read2), raw(read2), "tool_calls"),
-                LlmResponse("🏁 Sants : vise 39'30", emptyList(), null, "stop"),
+                LlmResponse("🏁 Vaise : vise 39'30", emptyList(), null, "stop"),
             ),
         )
         deepAgent(llm, mutableListOf()).run(id)
         assertEquals(listOf(ModelTier.MAIN, ModelTier.DEEP, ModelTier.DEEP, ModelTier.DEEP), llm.tiers)
         assertEquals("auto", llm.toolChoices.last()) // 3 appels sur 5 : pas encore de conclusion forcée
         val visible = db.messages().list(id).filter { it.role == Role.ASSISTANT && !it.hidden }
-        assertEquals(listOf("🏁 Sants : vise 39'30"), visible.map { it.content })
+        assertEquals(listOf("🏁 Vaise : vise 39'30"), visible.map { it.content })
     }
 
     @Test
@@ -770,8 +770,8 @@ class CoachAgentTest {
     @Test
     fun `briefing deja redige, la question de suivi reste sur le modele principal`() = runBlocking {
         val id = db.conversations().insert(ConversationEntity(title = "Briefing", kind = AgentMode.RACE.kind))
-        db.messages().insert(MessageEntity(conversationId = id, role = Role.USER, hidden = true, content = "[Briefing automatique] Sants 10 km"))
-        db.messages().insert(MessageEntity(conversationId = id, role = Role.ASSISTANT, content = "🏁 Sants : vise 39'30"))
+        db.messages().insert(MessageEntity(conversationId = id, role = Role.USER, hidden = true, content = "[Briefing automatique] Vaise 10 km"))
+        db.messages().insert(MessageEntity(conversationId = id, role = Role.ASSISTANT, content = "🏁 Vaise : vise 39'30"))
         db.messages().insert(MessageEntity(conversationId = id, role = Role.USER, content = "Merci ! Je pars à quelle allure ?"))
         val llm = ScriptedLlm(mutableListOf(LlmResponse("4'00/km les 2 premiers km.", emptyList(), null, "stop")))
         deepAgent(llm, mutableListOf()).run(id)

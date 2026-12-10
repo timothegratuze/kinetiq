@@ -42,7 +42,7 @@ class RaceToolsTest {
         val added = tools.execute(
             LocalTools.ADD_RACE,
             buildJsonObject {
-                put("name", "Semi de Barcelone")
+                put("name", "Semi de Lyon")
                 put("date", "2025-02-16")
                 put("distance_km", 21.0975)
                 put("official_time", "1:36:12")
@@ -52,7 +52,7 @@ class RaceToolsTest {
         assertEquals("Course ajoutée (#1) : 1:36:12 officiel · 4:34 /km.", added)
         assertEquals(5772, db.races().get(1)!!.officialSeconds)
         val again = tools.execute(LocalTools.ADD_RACE, buildJsonObject { put("name", "Mitja Marató"); put("date", "2025-02-16") })
-        assertTrue(again, again.startsWith("Erreur : course déjà enregistrée le 2025-02-16 (#1 Semi de Barcelone)"))
+        assertTrue(again, again.startsWith("Erreur : course déjà enregistrée le 2025-02-16 (#1 Semi de Lyon)"))
         assertEquals(1, db.races().all().size)
     }
 
@@ -61,7 +61,7 @@ class RaceToolsTest {
         tools.execute(
             LocalTools.ADD_RACE,
             buildJsonObject {
-                put("name", "Triathlon de Barcelone")
+                put("name", "Triathlon de Lyon")
                 put("date", "2025-10-05")
                 put("tri_format", "m")
                 put("official_time", "2:41:30")
@@ -81,7 +81,7 @@ class RaceToolsTest {
         val added = tools.execute(
             LocalTools.ADD_RACE,
             buildJsonObject {
-                put("name", "Trail de Collserola")
+                put("name", "Trail du Pilat")
                 put("date", "2025-05-01")
                 put("sport", "trail")
                 put("distance_km", 30.0)
@@ -119,7 +119,7 @@ class RaceToolsTest {
                 windows += w
                 """
                 1. Outdoor Run — 2026-10-08
-                   Location: Cursa de la Mercè
+                   Location: Cursa des Lumières
                    Duration: 41:30 | Distance: 10.05 km
                    Average Pace: 4:08 /km | Avg HR: 176 bpm | Calories: 600 kcal
                    LabelId: 2 | SportType: 100
@@ -131,7 +131,7 @@ class RaceToolsTest {
         val text = finder.find(today.minusDays(20), today)
         // Fenêtres fixes : 24/09 → 07/10, 08/10 → 21/10, 22/10 → aujourd'hui.
         assertEquals(listOf(DateWindow(-29, -16), DateWindow(-15, -2), DateWindow(-1, 0)), windows)
-        assertTrue(text, text.contains("- 2026-10-08 · Cursa de la Mercè · Outdoor Run · 10,05 km · 41:30 (4:08 /km) · FC 176 · nom de course"))
+        assertTrue(text, text.contains("- 2026-10-08 · Cursa des Lumières · Outdoor Run · 10,05 km · 41:30 (4:08 /km) · FC 176 · nom de course"))
         assertTrue(text, text.contains("COROS relu sur 3 période(s) de 14 jours"))
         // Même jour : la fenêtre close depuis plus de 3 jours n'est pas relue, même vide ; les récentes le sont.
         finder.find(today.minusDays(20), today)

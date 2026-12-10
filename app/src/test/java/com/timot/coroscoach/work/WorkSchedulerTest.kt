@@ -14,14 +14,14 @@ class WorkSchedulerTest {
 
     @Test
     fun `prochain passage juste au changement d'heure`() {
-        val madrid = java.time.ZoneId.of("Europe/Madrid")
+        val paris = java.time.ZoneId.of("Europe/Paris")
         // Samedi 24/10/2026 22 h : l'heure d'hiver arrive dans la nuit (3 h → 2 h).
-        val now = java.time.ZonedDateTime.of(2026, 10, 24, 22, 0, 0, 0, madrid)
+        val now = java.time.ZonedDateTime.of(2026, 10, 24, 22, 0, 0, 0, paris)
         val next = WorkScheduler.nextRun(now, LocalTime.of(7, 0))
         assertEquals(java.time.LocalDateTime.of(2026, 10, 25, 7, 0), next.toLocalDateTime())
         assertEquals(10, java.time.Duration.between(now, next).toHours())
         // Hebdomadaire : dimanche 19 h vu un dimanche à 20 h → dimanche suivant.
-        val sunday = java.time.ZonedDateTime.of(2026, 10, 25, 20, 0, 0, 0, madrid)
+        val sunday = java.time.ZonedDateTime.of(2026, 10, 25, 20, 0, 0, 0, paris)
         assertEquals(java.time.LocalDateTime.of(2026, 11, 1, 19, 0), WorkScheduler.nextRun(sunday, LocalTime.of(19, 0), DayOfWeek.SUNDAY).toLocalDateTime())
     }
 

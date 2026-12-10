@@ -11,8 +11,8 @@ import java.util.Locale
 
 /**
  * Type de séance déclaré au coach pour une course ou une sortie vélo déjà faite : séance libre (COROS la nomme
- * d'après le lieu, « Barcelone Course ») ou nom trompeur. L'app la renomme chez elle, jamais dans COROS (le serveur
- * ne le permet pas) : « Fractionné 10 x 400 m · Barcelone Course ». Ce qui se fie au nom en tient compte (séance clé,
+ * d'après le lieu, « Lyon Course ») ou nom trompeur. L'app la renomme chez elle, jamais dans COROS (le serveur
+ * ne le permet pas) : « Fractionné 10 x 400 m · Lyon Course ». Ce qui se fie au nom en tient compte (séance clé,
  * repère de VMA, courbes de foulée) et les tours sont relus. Les répétitions ne se voient que si la montre les a
  * enregistrées en tours (séance lancée sur la montre, ou bouton tour à chaque répétition).
  */
@@ -41,7 +41,7 @@ object SessionLabels {
     /** Types où des répétitions sont attendues dans les tours. */
     val REPEATED = setOf(Kind.INTERVALS, Kind.VO2, Kind.HILLS)
 
-    /** « Fractionné 10 x 400 m · Barcelone Course ». */
+    /** « Fractionné 10 x 400 m · Lyon Course ». */
     fun title(original: String, kind: Kind, structure: String): String =
         listOf(kind.title, structure.trim()).filter { it.isNotEmpty() }.joinToString(" ") + " · " + original
 

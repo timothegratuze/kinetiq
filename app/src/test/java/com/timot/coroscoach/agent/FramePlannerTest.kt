@@ -101,7 +101,7 @@ class FramePlannerTest {
 
     @Test
     fun `semi avec une course B a S-4 et une course C`() {
-        val half = race("Semi de Barcelone", "2027-02-14", 21.0975)
+        val half = race("Semi de Lyon", "2027-02-14", 21.0975)
         val b = race("10 km de prépa", "2027-01-17", 10.0, RacePriority.B, id = 2)
         val c = race("Cursa du quartier", "2026-12-06", 5.0, RacePriority.C, id = 3)
         val frame = FramePlanner.build(inputs(half, listOf(b, c)))
@@ -116,7 +116,7 @@ class FramePlannerTest {
 
     @Test
     fun `semi - 2 seances de qualite en specifique, 3 la semaine de pointe`() {
-        val frame = FramePlanner.build(inputs(race("Semi de Sitges", "2027-02-14", 21.0975)))
+        val frame = FramePlanner.build(inputs(race("Semi d'Annecy", "2027-02-14", 21.0975)))
         val specific = frame.weeks.withIndex().filter { it.value.phase == Phase.SPECIFIC && !it.value.deload && it.value.keys.first() != Slot.RACE }
         assertTrue(specific.isNotEmpty())
         specific.forEach { (k, week) ->
@@ -134,7 +134,7 @@ class FramePlannerTest {
 
     @Test
     fun `marathon - sortie longue plafonnee a 32 km, affutage de 3 semaines`() {
-        val frame = FramePlanner.build(inputs(race("Marathon de Barcelone", "2027-03-07", 42.195)))
+        val frame = FramePlanner.build(inputs(race("Marathon de Lyon", "2027-03-07", 42.195)))
         assertEquals(19, frame.weeks.size)
         assertEquals(List(3) { Phase.TAPER }, frame.weeks.takeLast(3).map { it.phase })
         // 32 km à 5:30 : 176 min.
@@ -154,7 +154,7 @@ class FramePlannerTest {
         )
         // Backyard de 24 boucles (161 km) : le nombre de boucles ne se signale pas.
         assertEquals(1, FramePlanner.build(inputs(race("Backyard", "2027-02-14", Backyard.km(24), sport = Backyard.SPORT))).notes.size)
-        val frame = FramePlanner.build(inputs(race("Backyard de Barcelone", "2027-02-14", Backyard.km(15), sport = Backyard.SPORT)))
+        val frame = FramePlanner.build(inputs(race("Backyard de Lyon", "2027-02-14", Backyard.km(15), sport = Backyard.SPORT)))
         assertEquals(RaceModels.ULTRA, frame.model)
         assertEquals(16, frame.weeks.size)
         // Affûtage de 2 semaines (60 puis 40 % du pic), comme les plans d'entraîneurs du format.

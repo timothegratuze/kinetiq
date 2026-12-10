@@ -25,7 +25,7 @@ class JsonCompactorTest {
 
     @Test
     fun `retire les coordonnees GPS des sorties`() {
-        val text = "1. Outdoor Run — 2026-10-13\n   Start Coordinates: 41.0, 2.0\n   Distance: 13.20 km"
+        val text = "1. Outdoor Run — 2026-10-13\n   Start Coordinates: 45.0, 5.0\n   Distance: 13.20 km"
         val out = JsonCompactor.compact(text, 1_000)
         assertFalse(out.contains("Coordinates"))
         assertTrue(out.contains("Distance: 13.20 km"))

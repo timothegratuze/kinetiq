@@ -17,7 +17,7 @@ class NotificationIdsTest {
 
     @Test
     fun `la meteo est en tete de la ligne repliee`() {
-        val weather = com.timot.coroscoach.weather.MorningWeather("12–22 °C · pas de pluie", "Météo Barcelone : 12 à 22 °C.")
+        val weather = com.timot.coroscoach.weather.MorningWeather("12–22 °C · pas de pluie", "Météo Lyon : 12 à 22 °C.")
         org.junit.Assert.assertEquals("12–22 °C · pas de pluie · VFC 83", Notifier.withWeather(weather, "VFC 83"))
         org.junit.Assert.assertEquals("VFC 83", Notifier.withWeather(null, "VFC 83"))
     }

@@ -16,15 +16,15 @@ class WidgetContentTest {
         summary = "Récup 90 % · VFC 83 ms (72-100) · Sommeil 8h10 (82) · FC repos 50",
         alerts = emptyList(),
     )
-    private val sants = RaceEntity(id = 1, name = "CROS DE SANTS 10 km", date = "2026-10-18")
+    private val vaise = RaceEntity(id = 1, name = "CROS DE VAISE 10 km", date = "2026-10-18")
 
     @Test
     fun `le matin, seance du jour, recup et rappel du ressenti`() {
-        val c = WidgetContent.from(state, sants, feelingFilled = false, now = LocalDateTime.of(2026, 10, 14, 8, 0))
+        val c = WidgetContent.from(state, vaise, feelingFilled = false, now = LocalDateTime.of(2026, 10, 14, 8, 0))
         assertEquals("Coach · mer. 14/10", c.header)
         assertEquals("Aujourd'hui", c.workoutLabel)
         assertEquals("EF 40' + 4 lignes droites", c.workouts)
-        assertEquals("Course : CROS DE SANTS 10 km dans 4 j", c.race)
+        assertEquals("Course : CROS DE VAISE 10 km dans 4 j", c.race)
         assertTrue(c.askFeeling)
         assertFalse(c.stale)
     }
@@ -40,7 +40,7 @@ class WidgetContentTest {
 
     @Test
     fun `donnees d'hier signalees comme a actualiser`() {
-        val c = WidgetContent.from(state, sants, feelingFilled = false, now = LocalDateTime.of(2026, 10, 15, 8, 0))
+        val c = WidgetContent.from(state, vaise, feelingFilled = false, now = LocalDateTime.of(2026, 10, 15, 8, 0))
         assertTrue(c.stale)
         assertEquals("Touche ↻ pour actualiser", c.workouts)
         assertNull(c.summary)
@@ -50,7 +50,7 @@ class WidgetContentTest {
     @Test
     fun `alerte et course lointaine`() {
         val alerted = state.copy(alerts = listOf("Sommeil court (5h40)"))
-        val far = sants.copy(date = "2026-12-06")
+        val far = vaise.copy(date = "2026-12-06")
         val c = WidgetContent.from(alerted, far, feelingFilled = true, now = LocalDateTime.of(2026, 10, 14, 9, 0))
         assertEquals("À surveiller : Sommeil court (5h40)", c.alert)
         assertNull(c.race)

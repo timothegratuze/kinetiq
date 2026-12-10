@@ -11,7 +11,7 @@ import java.time.LocalDate
 
 class RaceHistoryTest {
     private val today = LocalDate.of(2026, 10, 23)
-    private val semi = RaceEntity(id = 1, name = "Semi de Barcelone", date = "2025-02-16", distanceKm = 21.0975, officialSeconds = 5760, resultSeconds = 5771)
+    private val semi = RaceEntity(id = 1, name = "Semi de Lyon", date = "2025-02-16", distanceKm = 21.0975, officialSeconds = 5760, resultSeconds = 5771)
 
     @Test
     fun `temps saisis, h mm ou mm ss selon la distance`() {
@@ -56,16 +56,16 @@ class RaceHistoryTest {
 
     @Test
     fun `pas d'equivalence pour un trail ni sans temps`() {
-        assertNull(RaceHistory.equivalenceText(RaceEntity(name = "Trail de Collserola", date = "2025-05-01", distanceKm = 21.0, officialSeconds = 8000)))
+        assertNull(RaceHistory.equivalenceText(RaceEntity(name = "Trail du Pilat", date = "2025-05-01", distanceKm = 21.0, officialSeconds = 8000)))
         assertNull(RaceHistory.equivalenceText(RaceEntity(name = "Cros", date = "2025-05-01", sport = "trail", distanceKm = 8.0, officialSeconds = 2000)))
         assertNull(RaceHistory.equivalenceText(RaceEntity(name = "10 km", date = "2025-05-01", distanceKm = 10.0)))
-        assertEquals("Trail 21 km", RaceHistory.distanceLabel(RaceEntity(name = "Trail de Collserola", date = "2025-05-01", distanceKm = 21.0)))
+        assertEquals("Trail 21 km", RaceHistory.distanceLabel(RaceEntity(name = "Trail du Pilat", date = "2025-05-01", distanceKm = 21.0)))
     }
 
     @Test
     fun `trail au km-effort, categorie ITRA et equivalences`() {
         val trail = RaceEntity(
-            id = 7, name = "Trail de Collserola", date = "2025-05-01", sport = RaceHistory.SPORT_TRAIL,
+            id = 7, name = "Trail du Pilat", date = "2025-05-01", sport = RaceHistory.SPORT_TRAIL,
             distanceKm = 30.0, elevationGainM = 1500, officialSeconds = 13800,
         )
         assertEquals(RaceHistory.Kind.TRAIL, RaceHistory.kind(trail))
@@ -78,7 +78,7 @@ class RaceHistoryTest {
         assertEquals(setOf(RaceHistory.TrailSize.S), records.keys)
         assertEquals(7L, records.getValue(RaceHistory.TrailSize.S).id)
         assertEquals(
-            "S (45 à 74 km-effort) : 5:07 /km-effort · Trail de Collserola (30 km, 1 500 m D+), 3:50:00",
+            "S (45 à 74 km-effort) : 5:07 /km-effort · Trail du Pilat (30 km, 1 500 m D+), 3:50:00",
             RaceHistory.trailLine(RaceHistory.TrailSize.S, trail),
         )
         // Temps saisi « 3:50 » lu en heures grâce au km-effort ; objectif en allure au km-effort.
@@ -91,13 +91,13 @@ class RaceHistoryTest {
         assertEquals(1500, RaceHistory.parseGain("1 500"))
         assertNull(RaceHistory.parseGain("30046:50"))
         assertNull(RaceHistory.parseGain("45000"))
-        assertNull(RaceDetector.elevationGain("10 km de Sants"))
+        assertNull(RaceDetector.elevationGain("10 km de Vaise"))
     }
 
     @Test
     fun `triathlon, ordre de grandeur entre formats et temps intermediaires`() {
         val tri = RaceEntity(
-            name = "Triathlon de Barcelone", date = "2025-10-05", sport = RaceHistory.SPORT_TRIATHLON, triFormat = "m",
+            name = "Triathlon de Lyon", date = "2025-10-05", sport = RaceHistory.SPORT_TRIATHLON, triFormat = "m",
             officialSeconds = 9690, swimSeconds = 1690, t1Seconds = 125, bikeSeconds = 4500, t2Seconds = 70, runSeconds = 2675,
         )
         assertTrue(RaceHistory.isTriathlon(tri))
@@ -109,15 +109,15 @@ class RaceHistoryTest {
         // Un triathlon n'est ni un record sur route ni une course de l'écart aux prédictions.
         assertEquals(emptyMap<RaceResults.Standard, RaceEntity>(), RaceResults.records(listOf(tri.copy(distanceKm = 10.0))))
         assertFalse(PredictionCheck.eligible(tri.copy(distanceKm = 10.0)))
-        assertEquals("Triathlon de Barcelone", RaceHistory.triRecords(listOf(tri)).getValue(RaceHistory.TriFormat.M).name)
+        assertEquals("Triathlon de Lyon", RaceHistory.triRecords(listOf(tri)).getValue(RaceHistory.TriFormat.M).name)
         // Triathlon repéré au nom dans le calendrier COROS.
-        assertEquals(RaceHistory.SPORT_TRIATHLON, RaceDetector.detect(listOf(PlanRow("Triathlon de Sitges", "2026-11-01", "", isoDate = "2026-11-01"))).single().sport)
+        assertEquals(RaceHistory.SPORT_TRIATHLON, RaceDetector.detect(listOf(PlanRow("Triathlon d'Annecy", "2026-11-01", "", isoDate = "2026-11-01"))).single().sport)
     }
 
     @Test
     fun `records au temps officiel, meilleure performance et section du coach`() {
         val tenK = RaceEntity(id = 2, name = "Cursa", date = "2025-11-16", distanceKm = 10.0, resultSeconds = 2472)
-        val slow = RaceEntity(id = 3, name = "Bombers", date = "2026-04-12", distanceKm = 10.0, resultSeconds = 2400, officialSeconds = 2520)
+        val slow = RaceEntity(id = 3, name = "Pompiers", date = "2026-04-12", distanceKm = 10.0, resultSeconds = 2400, officialSeconds = 2520)
         val upcoming = RaceEntity(id = 4, name = "Cursa 2026", date = "2026-11-15", distanceKm = 10.0, goal = "41:30")
         val races = listOf(semi, tenK, slow, upcoming)
         assertEquals("Cursa", RaceResults.records(races).getValue(RaceResults.Standard.TEN).name)
@@ -127,7 +127,7 @@ class RaceHistoryTest {
         assertEquals(
             """
             3 course(s) avec un temps, du 2025-02-16 au 2026-04-12 ; 1 sans temps officiel (temps montre retenu).
-            Records sur route : 10 km 41:12 (Cursa, 2025-11-16) · Semi 1:36:00 (Semi de Barcelone, 2025-02-16)
+            Records sur route : 10 km 41:12 (Cursa, 2025-11-16) · Semi 1:36:00 (Semi de Lyon, 2025-02-16)
             Meilleure performance sur route (Riegel, exposant 1,06) : Cursa (16 nov. 2025), 41:12 sur 10 km.
             """.trimIndent(),
             RaceHistory.describe(races, null, today),
@@ -138,13 +138,13 @@ class RaceHistoryTest {
     @Test
     fun `series du graphique d'evolution`() {
         val tenK = RaceEntity(id = 2, name = "Cursa", date = "2025-11-16", distanceKm = 10.0, resultSeconds = 2472)
-        val slow = RaceEntity(id = 3, name = "Bombers", date = "2026-04-12", distanceKm = 10.0, officialSeconds = 2520)
-        val trail = RaceEntity(id = 4, name = "Trail de Collserola", date = "2025-05-01", sport = "trail", distanceKm = 30.0, elevationGainM = 1500, officialSeconds = 13800)
-        val tri = RaceEntity(id = 5, name = "Triathlon de Barcelone", date = "2025-10-05", triFormat = "m", officialSeconds = 9690)
+        val slow = RaceEntity(id = 3, name = "Pompiers", date = "2026-04-12", distanceKm = 10.0, officialSeconds = 2520)
+        val trail = RaceEntity(id = 4, name = "Trail du Pilat", date = "2025-05-01", sport = "trail", distanceKm = 30.0, elevationGainM = 1500, officialSeconds = 13800)
+        val tri = RaceEntity(id = 5, name = "Triathlon de Lyon", date = "2025-10-05", triFormat = "m", officialSeconds = 9690)
         val ignored = RaceEntity(id = 6, name = "Ignorée", date = "2025-06-01", distanceKm = 10.0, resultSeconds = 2300, dismissed = true)
         // Course C et accompagnement : pas courues pour le temps, hors de l'évolution.
         val walk = RaceEntity(id = 7, name = "Cursa i Caminada", date = "2026-10-24", distanceKm = 10.0, resultSeconds = 4039, priority = com.timot.coroscoach.data.db.RacePriority.C)
-        val paced = RaceEntity(id = 8, name = "Cros de Sants", date = "2026-10-18", distanceKm = 10.0, resultSeconds = 2650, goal = "accompagnement")
+        val paced = RaceEntity(id = 8, name = "Cros de Vaise", date = "2026-10-18", distanceKm = 10.0, resultSeconds = 2650, goal = "accompagnement")
         val series = RaceHistory.progress(listOf(semi, tenK, slow, trail, tri, ignored, walk, paced))
         assertEquals(listOf(RaceHistory.TEN_K_KEY, "TEN", "HALF", "trail", "tri_m"), series.map { it.key })
         assertEquals(listOf(2611, 2472, 2520), series[0].points.map { it.second })
@@ -157,9 +157,9 @@ class RaceHistoryTest {
     @Test
     fun `selecteur, chiffres de tete et objectif de la prochaine course`() {
         val tenK = RaceEntity(id = 2, name = "Cursa", date = "2025-11-16", distanceKm = 10.0, resultSeconds = 2472)
-        val slow = RaceEntity(id = 3, name = "Bombers", date = "2026-04-12", distanceKm = 10.0, officialSeconds = 2520)
-        val trail = RaceEntity(id = 4, name = "Trail de Collserola", date = "2025-05-01", sport = "trail", distanceKm = 30.0)
-        val tri = RaceEntity(id = 5, name = "Triathlon de Barcelone", date = "2025-10-05", triFormat = "m", officialSeconds = 9690)
+        val slow = RaceEntity(id = 3, name = "Pompiers", date = "2026-04-12", distanceKm = 10.0, officialSeconds = 2520)
+        val trail = RaceEntity(id = 4, name = "Trail du Pilat", date = "2025-05-01", sport = "trail", distanceKm = 30.0)
+        val tri = RaceEntity(id = 5, name = "Triathlon de Lyon", date = "2025-10-05", triFormat = "m", officialSeconds = 9690)
         val next = RaceEntity(id = 6, name = "Cursa 2026", date = "2026-11-15", distanceKm = 10.0, goal = "41:30")
         val races = listOf(semi, tenK, slow, trail, tri, next)
         val choices = RaceHistory.choices(races, today)
@@ -190,27 +190,27 @@ class RaceHistoryTest {
     fun `candidats retrouves dans l'historique COROS`() {
         fun run(id: String, date: String, title: String, km: Double, seconds: Int) = ActivityLogEntity(id, date, "Outdoor Run", title, seconds, km)
         val activities = listOf(
-            run("1", "2025-11-16", "Cursa dels Nassos", 10.02, 2472),
-            run("2", "2025-11-20", "Barcelone Course", 10.0, 3150),
-            run("3", "2025-02-16", "Barcelone Course", 21.1, 5760),
+            run("1", "2025-11-16", "Cursa de Noël", 10.02, 2472),
+            run("2", "2025-11-20", "Lyon Course", 10.0, 3150),
+            run("3", "2025-02-16", "Lyon Course", 21.1, 5760),
             run("4", "2025-03-01", "Footing", 8.0, 2640),
             run("5", "2025-03-03", "Footing", 8.0, 2640),
             run("6", "2025-03-05", "Footing", 8.0, 2640),
             run("7", "2025-03-07", "Footing", 8.0, 2640),
             ActivityLogEntity("8", "2025-10-05", "Triathlon", "Triathlon", 9700, 51.5),
             ActivityLogEntity("9", "2025-10-12", "Road Bike", "Sortie vélo", 7200, 60.0),
-            run("10", "2026-04-12", "Cursa Bombers", 10.0, 2400),
+            run("10", "2026-04-12", "Cursa Pompiers", 10.0, 2400),
         )
-        val known = listOf(RaceEntity(name = "Bombers", date = "2026-04-12", dismissed = true))
+        val known = listOf(RaceEntity(name = "Pompiers", date = "2026-04-12", dismissed = true))
         val found = RaceFinder.candidates(activities, known)
         assertEquals(listOf("1", "8", "3"), found.map { it.activity.labelId })
         assertEquals("nom de course", found[0].reason)
         assertEquals("multisport", found[1].reason)
         assertEquals("distance Semi, allure 17 % plus rapide que d'habitude", found[2].reason)
         assertEquals(
-            "Semi de Barcelone (16 févr. 2025), 1:36:00 : vaut 43:30 sur 10 km",
+            "Semi de Lyon (16 févr. 2025), 1:36:00 : vaut 43:30 sur 10 km",
             RaceHistory.bestLine(RaceHistory.best(listOf(semi))!!),
         )
-        assertEquals("2025-11-16 · Cursa dels Nassos · Outdoor Run · 10,02 km · 41:12 (4:07 /km) · nom de course", RaceFinder.line(found[0]))
+        assertEquals("2025-11-16 · Cursa de Noël · Outdoor Run · 10,02 km · 41:12 (4:07 /km) · nom de course", RaceFinder.line(found[0]))
     }
 }

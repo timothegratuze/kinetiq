@@ -105,7 +105,7 @@ object Starters {
             "Autres sports à conserver : {sports}",
         ),
         blanks = listOf(
-            Blank("goal", "Objectif", required = true, hint = "ex. marathon de Barcelone en 3 h 15") { p -> p?.targetRace?.ifBlank { p.goals }.orEmpty() },
+            Blank("goal", "Objectif", required = true, hint = "ex. marathon de Lyon en 3 h 15") { p -> p?.targetRace?.ifBlank { p.goals }.orEmpty() },
             Blank("date", "Date de la course ou de fin du plan", required = true, hint = "AAAA-MM-JJ") { it?.targetDate.orEmpty() },
             Blank("availability", "Séances par semaine et jours disponibles", required = true, hint = "ex. 5 séances, sortie longue le dimanche") { it?.availability.orEmpty() },
             Blank("level", "Niveau, records", required = false, hint = "facultatif") { it?.level.orEmpty() },

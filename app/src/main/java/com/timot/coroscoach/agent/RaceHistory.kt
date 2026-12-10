@@ -302,14 +302,14 @@ object RaceHistory {
 
     fun day(race: RaceEntity): String = runCatching { LocalDate.parse(race.date).format(DAY) }.getOrDefault(race.date)
 
-    /** Ligne de la meilleure performance : « Semi de Barcelone (16 févr. 2025), 1:36:00 : vaut 43:30 sur 10 km ». */
+    /** Ligne de la meilleure performance : « Semi de Lyon (16 févr. 2025), 1:36:00 : vaut 43:30 sur 10 km ». */
     fun bestLine(best: Best): String {
         val head = "${RaceLabels.shortName(best.race.name)} (${day(best.race)}), ${RaceResults.format(time(best.race)!!)}"
         return if (RaceResults.Standard.of(km(best.race)) == RaceResults.Standard.TEN) "$head sur 10 km"
         else "$head : vaut ${RaceResults.format(round(best.tenK.toDouble(), 5))} sur 10 km"
     }
 
-    /** « XS (25 à 44 km-effort) : 6:10 /km-effort · Trail de Collserola (21 km, 900 m D+), 3:50:00 ». */
+    /** « XS (25 à 44 km-effort) : 6:10 /km-effort · Trail du Pilat (21 km, 900 m D+), 3:50:00 ». */
     fun trailLine(size: TrailSize, race: RaceEntity): String =
         "${size.label} : ${pace(race)} · ${RaceLabels.shortName(race.name)} (${km(race)?.let(::kmText)}, ${race.elevationGainM?.let(::grouped)} m D+), ${RaceResults.format(time(race)!!)}"
 

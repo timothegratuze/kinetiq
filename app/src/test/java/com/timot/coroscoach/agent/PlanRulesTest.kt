@@ -90,7 +90,7 @@ class PlanRulesTest {
     @Test
     fun `backyard - simulation jusqu'a 6 boucles au-dela du plafond de sortie longue`() {
         val week = FrameWeekEntity(frameId = 1, weekStart = "2026-11-02", phase = "SPECIFIC", targetKm = 80.0, longRunMaxMin = 240, keys = "THRESHOLD,LONG_DOUBLE", why = "")
-        val backyard = RaceEntity(id = 9, name = "Backyard de Barcelone", date = "2027-02-14", distanceKm = Backyard.km(15), sport = Backyard.SPORT, priority = RacePriority.A)
+        val backyard = RaceEntity(id = 9, name = "Backyard de Lyon", date = "2027-02-14", distanceKm = Backyard.km(15), sport = Backyard.SPORT, priority = RacePriority.A)
         // Une boucle de 6,706 km en endurance puis la pause jusqu'à l'heure pile.
         fun loops(n: Int) = """{"intervalGroup":true,"repeats":$n,"sets":[
             {"sectionType":2,"targetType":1,"targetValue":6706,"intensityType":2,"intensityValueStart":470,"intensityValueEnd":490},
@@ -169,9 +169,9 @@ class PlanRulesTest {
 
     @Test
     fun `seance cle la veille d'une course, toute priorite`() {
-        val race = RaceEntity(name = "Cursa Sant Martí", date = "2026-11-07", priority = RacePriority.C)
+        val race = RaceEntity(name = "Cursa Saint André", date = "2026-11-07", priority = RacePriority.C)
         val v = check(proposed("20261106", "Mercredi", intervals), facts(races = listOf(race)))
-        assertTrue(v.any { it.level == Level.HARD && it.text == "Séance clé la veille de Cursa Sant Martí : la veille d'une course, footing court ou repos." })
+        assertTrue(v.any { it.level == Level.HARD && it.text == "Séance clé la veille de Cursa Saint André : la veille d'une course, footing court ou repos." })
         // Footing la veille : rien à redire sur ce point.
         assertTrue(check(proposed("20261106", "Footing", easyMin(30)), facts(races = listOf(race))).none { "veille" in it.text })
     }
@@ -244,17 +244,17 @@ class PlanRulesTest {
 
     @Test
     fun `muscu jambes lourde bloquee moins de 6 jours avant une course A, 3 jours avant une course B`() {
-        val race = RaceEntity(name = "Jean Bouin", date = "2026-11-29", priority = RacePriority.A)
+        val race = RaceEntity(name = "Jean Moulin", date = "2026-11-29", priority = RacePriority.A)
         fun strength(date: String, name: String, sport: Int = 4) = PlanRules.parse("createScheduledWorkout", args(date, name, easyMin(45), sport = sport), pace)!!
         val v = check(strength("20261126", "Muscu jambes"), facts(races = listOf(race)))
         assertEquals(
             listOf(
-                Level.HARD to "Muscu jambes lourde à J-3 de Jean Bouin : dernière muscu jambes lourde au moins 6 jours avant une course A, " +
+                Level.HARD to "Muscu jambes lourde à J-3 de Jean Moulin : dernière muscu jambes lourde au moins 6 jours avant une course A, " +
                     "3 jours avant une course B (choix de l'athlète) ; haut du corps, gainage et mobilité restent possibles.",
             ),
             v.map { it.level to it.text },
         )
-        assertTrue(check(strength("20261129", "Squats"), facts(races = listOf(race))).single().text.startsWith("Muscu jambes lourde le jour de Jean Bouin"))
+        assertTrue(check(strength("20261129", "Squats"), facts(races = listOf(race))).single().text.startsWith("Muscu jambes lourde le jour de Jean Moulin"))
         // Nom de force qui ne dit pas ce qu'il travaille : vigilance ; un nom mixte avec les jambes reste bloqué.
         assertEquals(listOf(Level.SOFT), check(strength("20261127", "Renfo force", sport = 99), facts(races = listOf(race))).map { it.level })
         assertTrue(check(strength("20261126", "Renfo jambes + gainage"), facts(races = listOf(race))).any { it.level == Level.HARD })
@@ -273,7 +273,7 @@ class PlanRulesTest {
         assertEquals(listOf(Level.SOFT), check(moved, facts(races = listOf(race))).map { it.level })
         // Bibliothèque (la muscu passe par là, contenu inconnu) : vigilance dans la semaine de course, rien avant.
         val library = PlanRules.parse("scheduleWorkout", Json.parseToJsonElement("""{"workoutId":"481121633940193679","date":"20261127"}""").jsonObject, pace)!!
-        assertTrue(check(library, facts(races = listOf(race))).single().let { it.level == Level.SOFT && it.text.startsWith("Séance de la bibliothèque à J-2 de Jean Bouin") })
+        assertTrue(check(library, facts(races = listOf(race))).single().let { it.level == Level.SOFT && it.text.startsWith("Séance de la bibliothèque à J-2 de Jean Moulin") })
         assertTrue(check(library.copy(date = LocalDate.of(2026, 11, 20)), facts(races = listOf(race))).isEmpty())
         // J-7, gainage, course C ou course à pied : rien.
         assertTrue(check(strength("20261122", "Muscu jambes"), facts(races = listOf(race))).isEmpty())
@@ -338,10 +338,10 @@ class PlanRulesTest {
 
     @Test
     fun `veille de course A, la regle d'affutage seule, sans doublon`() {
-        val race = RaceEntity(name = "Jean Bouin", date = "2026-11-29", priority = RacePriority.A)
+        val race = RaceEntity(name = "Jean Moulin", date = "2026-11-29", priority = RacePriority.A)
         val v = check(strength("20261128", "Muscu jambes"), facts(races = listOf(race)))
         assertEquals(listOf(Level.HARD), v.map { it.level })
-        assertTrue(v.single().text.startsWith("Muscu jambes lourde à J-1 de Jean Bouin"))
+        assertTrue(v.single().text.startsWith("Muscu jambes lourde à J-1 de Jean Moulin"))
     }
 
     @Test
@@ -391,14 +391,14 @@ class PlanRulesTest {
 
     @Test
     fun `natation de la bibliotheque reconnue par son nom, jamais bloquee, vigilance la veille d'une course A ou B`() {
-        val race = RaceEntity(name = "Jean Bouin", date = "2026-11-29", priority = RacePriority.A)
+        val race = RaceEntity(name = "Jean Moulin", date = "2026-11-29", priority = RacePriority.A)
         val names = mapOf("481121633940193679" to "Natation S2", "481121633940193680" to "Muscu haut du corps")
         val swim = PlanRules.parse("scheduleWorkout", library("20261128"), pace, names)!!
         assertEquals(PlanRules.Sport.SWIM, swim.sport)
         assertEquals("Natation S2", swim.name)
         assertFalse(swim.strength)
         assertEquals(
-            listOf(Level.SOFT to "Natation la veille de Jean Bouin : séance courte et facile, ou repos."),
+            listOf(Level.SOFT to "Natation la veille de Jean Moulin : séance courte et facile, ou repos."),
             check(swim, facts(races = listOf(race))).map { it.level to it.text },
         )
         // À J-2, plus rien (une séance de bibliothèque inconnue aurait la vigilance muscu) ; course C : rien.
@@ -412,7 +412,7 @@ class PlanRulesTest {
 
     @Test
     fun `bibliotheque sans nom disponible, comportement actuel`() {
-        val race = RaceEntity(name = "Jean Bouin", date = "2026-11-29", priority = RacePriority.A)
+        val race = RaceEntity(name = "Jean Moulin", date = "2026-11-29", priority = RacePriority.A)
         val unknown = PlanRules.parse("scheduleWorkout", library("20261127"), pace, mapOf("999999999999" to "Natation S1"))!!
         assertNull(unknown.sport)
         assertEquals("", unknown.name)
@@ -529,9 +529,9 @@ class PlanRulesTest {
         val planned = listOf(
             row("2026-10-29", "EF 50'", 8.0, 60, 201),
             row("2026-11-03", "EF 45'", 8.0, 60, 301),
-            row("2026-11-08", "Semi de Barcelone", 21.1, 250, 303),
+            row("2026-11-08", "Semi de Lyon", 21.1, 250, 303),
         )
-        val race = RaceEntity(name = "Semi de Barcelone", date = "2026-11-08", priority = RacePriority.A)
+        val race = RaceEntity(name = "Semi de Lyon", date = "2026-11-08", priority = RacePriority.A)
         val footing = proposed("20261105", "EF 40'", easyM(7000))
         val withRace = facts(planned = planned, races = listOf(race)).copy(frame = listOf(week))
         assertEquals(emptyList<Level>(), check(footing, withRace).filter { it.text.contains("Volume") }.map { it.level })

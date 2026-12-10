@@ -14,7 +14,7 @@ class ActivityRecordsTest {
 
         1. Outdoor Run — 2026-10-13
            Location: 3 x 2000 m @ 4:18-4:22 — dernière qualité
-           Start Coordinates: 41.0, 2.0
+           Start Coordinates: 45.0, 5.0
            Time Window: startTimestamp=1791910857 | endTimestamp=1791915225
            Duration: 1:09:16 | Distance: 13.20 km
            Average Pace: 5:15 /km | Avg HR: 158 bpm | Calories: 1280 kcal
@@ -24,12 +24,12 @@ class ActivityRecordsTest {
            Duration: 52:01 | Sets: 24 | Avg HR: 98 bpm | Calories: 404 kcal
            LabelId: 480960328121745708 | SportType: 402
         3. Cycling — 2026-10-10
-           Location: Barcelone Vélo de route
+           Location: Lyon Vélo de route
            Duration: 4:05:04 | Distance: 107.70 km
            Average Speed: 26.4 km/h | Avg HR: 138 bpm | Calories: 2901 kcal
            LabelId: 480942707481542755 | SportType: 200
         4. Padel — 2026-10-10
-           Location: Barcelone Padel
+           Location: Lyon Padel
            Duration: 1:04:20 | Distance: 672 m
            LabelId: 480942725464621062 | SportType: 1006
         5. Outdoor Run — 2026-10-07
@@ -92,9 +92,9 @@ class ActivityRecordsTest {
     @Test
     fun `nom coupe par COROS au milieu d'un mot-cle, recolle`() {
         assertEquals("20' très facile + 3 lignes droites (veille de course)", CorosTitles.repair("20' très facile + 3 lignes droites (ve ille de course)"))
-        assertEquals("CROS DE SANTS 10 km — course B : pacing imposé", CorosTitles.repair("CROS DE SANTS 10 km — course B : paci ng imposé"))
+        assertEquals("CROS DE VAISE 10 km — course B : pacing imposé", CorosTitles.repair("CROS DE VAISE 10 km — course B : paci ng imposé"))
         // Deux vrais mots ne sont jamais recollés.
-        assertEquals("semi marathon de Sitges", CorosTitles.repair("semi marathon de Sitges"))
+        assertEquals("semi marathon d'Annecy", CorosTitles.repair("semi marathon d'Annecy"))
         assertEquals("EF 48' + 5 lignes droites", CorosTitles.repair("EF 48' + 5 lignes droites"))
         assertEquals("3 x 2000 m @ 4:18-4:22 — dernière qualité", CorosTitles.repair("3 x 2000 m @ 4:18-4:22 — dernière qualité"))
         // Déblocage de veille de course : pas une séance clé, même avec le nom coupé (titre déjà en base).

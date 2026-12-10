@@ -45,7 +45,7 @@ class WeekShapeTest {
     @Test
     fun `contexte du coach - section semaine type`() {
         val context = Prompts.context(
-            now = java.time.ZonedDateTime.of(2026, 12, 1, 9, 0, 0, 0, java.time.ZoneId.of("Europe/Madrid")),
+            now = java.time.ZonedDateTime.of(2026, 12, 1, 9, 0, 0, 0, java.time.ZoneId.of("Europe/Paris")),
             profile = null, memories = emptyList(), weeklies = emptyList(), wellness = emptyList(), debriefs = emptyList(), races = emptyList(),
             weather = null, snapshot = null, corosAvailable = false, weekShape = WeekShape().describe(),
         )

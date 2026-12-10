@@ -8,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RacePacingTest {
-    private fun race(goal: String, km: Double = 10.0, name: String = "Cursa Sant Martí") =
+    private fun race(goal: String, km: Double = 10.0, name: String = "Cursa Saint André") =
         RaceEntity(name = name, date = "2026-11-15", distanceKm = km, priority = "A", goal = goal)
 
     @Test
@@ -26,7 +26,7 @@ class RacePacingTest {
 
     @Test
     fun `semi au temps unique, passages tous les 5 km`() {
-        val plan = RacePacing.plan(race("1:32:00", km = 21.1, name = "Semi de Barcelone"))!!
+        val plan = RacePacing.plan(race("1:32:00", km = 21.1, name = "Semi de Lyon"))!!
         assertEquals(21.0975, plan.distanceKm, 1e-9)
         assertEquals(listOf(5.0, 10.0, 15.0, 20.0, 21.0975), RacePacing.marks(plan.distanceKm))
         val text = RacePacing.describe(plan)
