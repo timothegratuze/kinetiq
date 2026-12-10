@@ -53,7 +53,7 @@ Il compare la FC réelle d'une sortie à la FC attendue selon l'allure ajustée 
 
 1. Exporte ton archive Strava.
 2. Exécute [colab/kinetiq_personal_ml.ipynb](colab/kinetiq_personal_ml.ipynb) dans Google Colab avec cette archive.
-3. Place le `LocalHrAnomalyModel.kt` téléchargé dans `app/src/localModel/java/com/timot/coroscoach/agent/` (dossier ignoré par Git).
+3. Place le `LocalHrAnomalyModel.kt` téléchargé dans `app/src/localModel/java/com/timot/coroscoach/agent/` et `LocalHrAnomalyModelTest.kt` dans `app/src/localModelTest/java/com/timot/coroscoach/agent/` (dossiers ignorés par Git ; un ancien test ne compile plus avec un nouveau modèle).
 4. Recompile : le build bascule seul sur ton modèle.
 
 Détail : [référence](docs/reference.md#modèle-ml-personnel-anomalie-fc-hors-git).
