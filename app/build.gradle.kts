@@ -10,14 +10,26 @@ plugins {
 /*
  * Signature release : KINÉTIQ (fork de Cap) a ses propres clés, hors du dépôt : ../kinetiq-keys/signing.properties
  * (ou -Pkinetiq.signing=<dossier>). Jamais les clés de Cap (../coros-coach-keys) : autre application, autre lignée.
- * Sans ce dossier (CI, ou tant qu'aucune clé n'est créée), la release est signée avec la clé debug. Avec un fichier
- * lineageFile, la signature passe par signReleaseWithLineage (ancienne + nouvelle clé, lignée v3.1).
+ * Avec un fichier lineageFile, la signature passe par signReleaseWithLineage (ancienne + nouvelle clé, lignée v3.1).
+ * Sinon (CI, ou tant qu'aucune clé n'est créée), la release est signée avec la clé debug de la machine : l'APK ne
+ * peut pas mettre à jour l'app signée avec les vraies clés. `./gradlew ci` le construit pour vérification seulement ;
+ * assembleRelease, bundleRelease ou installRelease demandés directement échouent, sauf -Pkinetiq.debugSignedRelease=true.
  */
 val signingDir: File = file(providers.gradleProperty("kinetiq.signing").getOrElse(rootProject.file("../kinetiq-keys").path))
 val signingProps = Properties().apply {
     File(signingDir, "signing.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
 }
 val rotatedSigning = signingProps.getProperty("lineageFile") != null
+val allowDebugSignedRelease = providers.gradleProperty("kinetiq.debugSignedRelease").map { it.toBoolean() }.getOrElse(false)
+if (!rotatedSigning && !allowDebugSignedRelease) {
+    val releaseTasks = setOf("assembleRelease", "bundleRelease", "installRelease")
+    val requested = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }.filter { it in releaseTasks }
+    check(requested.isEmpty()) {
+        "${requested.joinToString()} : aucune clé de signature release dans $signingDir (signing.properties avec " +
+            "lineageFile). L'APK serait signé avec la clé debug et ne pourrait pas mettre à jour l'app installée. " +
+            "Pour un APK de vérification seulement : ./gradlew ci, ou -Pkinetiq.debugSignedRelease=true."
+    }
+}
 
 val disableLocalModel = providers.gradleProperty("kinetiq.noLocalModel").map { it.toBoolean() }.getOrElse(false)
 val hasLocalHrModel = !disableLocalModel && file("src/localModel/java/com/timot/coroscoach/agent/LocalHrAnomalyModel.kt").isFile
@@ -155,6 +167,10 @@ tasks.register("ci") {
     group = "verification"
     description = "Tests unitaires, lint et build release (R8)."
     dependsOn("testDebugUnitTest", "lintDebug", "assembleRelease")
+    val debugSigned = !rotatedSigning
+    doLast {
+        if (debugSigned) logger.warn("APK release signé avec la clé debug : pour vérification seulement, pas à installer.")
+    }
 }
 
 if (rotatedSigning) {

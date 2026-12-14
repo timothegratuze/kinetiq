@@ -30,6 +30,7 @@ import com.timot.coroscoach.data.PrivateExports
 import com.timot.coroscoach.data.SecureStore
 import com.timot.coroscoach.data.Settings
 import com.timot.coroscoach.data.runCatchingCancellable
+import com.timot.coroscoach.llm.LlmUrl
 import com.timot.coroscoach.llm.RoutingLlmProvider
 import com.timot.coroscoach.data.ExportWriter
 import com.timot.coroscoach.work.AutoExportWorker
@@ -60,13 +61,7 @@ private fun GeminiModelsSection(st: SettingsState) {
             help = "Gemini via AI Studio (crédits Google AI Pro). Le modèle est choisi selon la tâche : léger pour le check-in, " +
                 "principal pour le chat, le débrief et le bilan, approfondi pour les plans et les briefings de course.",
         )
-        OutlinedTextField(
-            value = s.llmBaseUrl,
-            onValueChange = { v -> st.edit { it.copy(llmBaseUrl = v.trim()) } },
-            label = { Text("URL de base") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        BaseUrlField(s.llmBaseUrl) { v -> st.edit { it.copy(llmBaseUrl = v) } }
         OutlinedTextField(
             value = s.llmLightModel,
             onValueChange = { v -> st.edit { it.copy(llmLightModel = v.trim()) } },
@@ -156,13 +151,7 @@ private fun FallbackSection(st: SettingsState) {
                 color = MaterialTheme.colorScheme.error,
             )
         }
-        OutlinedTextField(
-            value = s.fallbackBaseUrl,
-            onValueChange = { v -> st.edit { it.copy(fallbackBaseUrl = v.trim()) } },
-            label = { Text("URL de base") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        BaseUrlField(s.fallbackBaseUrl) { v -> st.edit { it.copy(fallbackBaseUrl = v) } }
         OutlinedTextField(
             value = s.fallbackLightModel,
             onValueChange = { v -> st.edit { it.copy(fallbackLightModel = v.trim()) } },
@@ -224,6 +213,21 @@ private fun FallbackSection(st: SettingsState) {
         }
         fallbackTest?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodySmall) } }
     }
+}
+
+/** URL de base d'un fournisseur : la clé API y part, le défaut ([LlmUrl.problem]) s'affiche sous le champ. */
+@Composable
+private fun BaseUrlField(value: String, onChange: (String) -> Unit) {
+    val problem = LlmUrl.problem(value)
+    OutlinedTextField(
+        value = value,
+        onValueChange = { onChange(it.trim()) },
+        label = { Text("URL de base") },
+        singleLine = true,
+        isError = problem != null,
+        supportingText = problem?.let { { Text("URL refusée, rien n'est envoyé : $it") } },
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 /** Sous-page « Sauvegarde » : export et import, export automatique, durée de conservation. */

@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timot.coroscoach.AppContainer
 import com.timot.coroscoach.data.SecureStore
 import com.timot.coroscoach.data.Settings
+import com.timot.coroscoach.llm.LlmUrl
 import kotlinx.coroutines.launch
 
 /** Ce que le coach reçoit à chaque appel, en clair (même liste que docs/reference.md, « Données envoyées aux IA »). */
@@ -74,7 +75,7 @@ internal fun DataSentContent(container: AppContainer, s: Settings, apply: ((Sett
     SectionCard(spacing = 8.dp) {
         SectionTitle("À qui")
         // Destinataire réel : l'adresse du fournisseur se règle dans Modèles IA, l'écran ne présume pas de Google.
-        val gemini = "generativelanguage.googleapis.com" in s.llmBaseUrl
+        val gemini = LlmUrl.isGemini(s.llmBaseUrl)
         Text(
             if (gemini) {
                 "Google (Gemini), avec ta clé API. Sur le palier payant, Google n'utilise pas les requêtes pour entraîner ses modèles ; " +
@@ -86,7 +87,7 @@ internal fun DataSentContent(container: AppContainer, s: Settings, apply: ((Sett
         )
         Text(
             if (hasFallback) {
-                val mimo = "xiaomimimo.com" in s.fallbackBaseUrl
+                val mimo = LlmUrl.isMimo(s.fallbackBaseUrl)
                 (if (mimo) "Xiaomi (MiMo)" else "Le fournisseur de secours réglé dans Modèles IA (${providerHost(s.fallbackBaseUrl)})") +
                     ", en secours : tu as enregistré une clé. Quand le fournisseur principal est indisponible ou son quota épuisé, il reçoit " +
                     "les mêmes données" +
