@@ -30,6 +30,7 @@ import com.timot.coroscoach.data.TechLog
 import com.timot.coroscoach.data.TodayReadings
 import com.timot.coroscoach.data.db.CoachDatabase
 import com.timot.coroscoach.llm.LlmEndpoint
+import com.timot.coroscoach.llm.LlmUrl
 import com.timot.coroscoach.llm.ModelSet
 import com.timot.coroscoach.llm.OpenAiCompatClient
 import com.timot.coroscoach.llm.RoutingConfig
@@ -120,7 +121,7 @@ class AppContainer(
         val fallbackKey = secure.get(SecureStore.FALLBACK_API_KEY)?.trim().orEmpty()
         RoutingConfig(
             primary = primaryKey.takeIf { it.isNotEmpty() }?.let {
-                LlmEndpoint(if ("generativelanguage" in s.llmBaseUrl) "Gemini" else "LLM", s.llmBaseUrl, it)
+                LlmEndpoint(if (LlmUrl.isGemini(s.llmBaseUrl)) "Gemini" else "LLM", s.llmBaseUrl, it)
             },
             primaryModels = ModelSet(light = s.llmLightModel, main = s.llmModel, deep = s.llmPlanModel),
             fallback = fallbackKey.takeIf { it.isNotEmpty() && !RoutingLlmProvider.isForbiddenKey(it, s.allowTokenPlan) }?.let {

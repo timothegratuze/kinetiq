@@ -33,8 +33,14 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Fournisseur compatible OpenAI (Gemini `/v1beta/openai/`, MiMo `api.xiaomimimo.com/v1`…). */
 data class LlmEndpoint(val name: String, val baseUrl: String, val apiKey: String) {
-    val isGemini: Boolean get() = "generativelanguage.googleapis.com" in baseUrl
-    val base: String get() = baseUrl.trim().let { if (it.endsWith("/")) it else "$it/" }
+    val isGemini: Boolean get() = LlmUrl.isGemini(baseUrl)
+    val isMimo: Boolean get() = LlmUrl.isMimo(baseUrl)
+
+    /** Base des requêtes. URL invalide ([LlmUrl.problem]) : erreur avant tout envoi, la clé ne part pas. */
+    val base: String get() {
+        LlmUrl.problem(baseUrl)?.let { throw LlmException("$name : URL de base invalide ($it). À corriger dans Réglages → Modèles IA.") }
+        return baseUrl.trim().let { if (it.endsWith("/")) it else "$it/" }
+    }
 }
 
 /** Délai de requête ou de socket dépassé (Ktor, OkHttp), hors annulation de la coroutine. */
@@ -120,8 +126,9 @@ class OpenAiCompatClient(private val http: HttpClient) {
 
     private fun HttpRequestBuilder.auth(endpoint: LlmEndpoint) {
         bearerAuth(endpoint.apiKey)
-        // MiMo documente l'en-tête « api-key » (le Bearer est aussi accepté par son SDK).
-        if (!endpoint.isGemini) header("api-key", endpoint.apiKey)
+        // MiMo documente l'en-tête « api-key » (le Bearer est aussi accepté par son SDK) ; les autres hôtes
+        // ne reçoivent la clé qu'une fois, en Bearer.
+        if (endpoint.isMimo) header("api-key", endpoint.apiKey)
     }
 
     private suspend fun post(endpoint: LlmEndpoint, path: String, body: String, timeoutMs: Long? = null, retry: Boolean = true): String {

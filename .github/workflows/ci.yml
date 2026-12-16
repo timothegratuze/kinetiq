@@ -45,10 +45,14 @@ jobs:
             app/build/reports/tests/
             app/build/reports/lint-results-debug.html
 
-      # Sans les clés du dossier kinetiq-keys, l'APK est signé avec la clé debug du runner :
-      # pour vérification seulement, le téléphone refusera de l'installer.
-      - name: APK release
+      # La CI n'a pas les clés du dossier kinetiq-keys : l'APK est signé avec la clé debug du runner, pour vérification
+      # seulement (il ne peut pas mettre à jour l'app installée). Le nom du fichier et de l'artefact le disent.
+      - name: Marquer l'APK signé avec la clé debug
+        run: mv app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/app-release-debugsigned.apk
+
+      - name: APK release (signé debug)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: app-release
-          path: app/build/outputs/apk/release/*.apk
+          name: app-release-debugsigned
+          path: app/build/outputs/apk/release/app-release-debugsigned.apk
+          if-no-files-found: error
