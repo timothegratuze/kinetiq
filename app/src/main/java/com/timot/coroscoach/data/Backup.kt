@@ -4,6 +4,7 @@ import androidx.room.withTransaction
 import com.timot.coroscoach.data.db.BLOCK_REVIEW_DELETED
 import com.timot.coroscoach.data.db.ActionStatus
 import com.timot.coroscoach.agent.MetricsParser
+import com.timot.coroscoach.agent.RaceDuplicates
 import com.timot.coroscoach.data.db.ActivityDebriefEntity
 import com.timot.coroscoach.data.db.ActivityLogEntity
 import com.timot.coroscoach.data.db.AthleteProfileEntity
@@ -201,16 +202,27 @@ class BackupManager(
             db.debriefs().upsert(d.copy(conversationId = linked))
         }
 
-        val knownRaces = db.races().all().map { it.date to it.name }.toSet()
-        val newRaces = backup.races.filter { (it.date to it.name) !in knownRaces }
-        newRaces.forEach { race ->
-            db.races().insert(
-                race.copy(
-                    id = 0,
-                    briefConversationId = race.briefConversationId?.let(ids::get),
-                    blockReviewConversationId = race.blockReviewConversationId?.let { if (it == BLOCK_REVIEW_DELETED) it else ids[it] },
-                ),
+        val existingRaces = db.races().all()
+        val knownRaces = existingRaces.map { it.date to it.name }.toSet()
+        // Même course sous un autre nom ou à un jour près (historique Strava, séance du calendrier COROS) : celle de cette
+        // base est complétée, pas ajoutée une seconde fois. Courses ignorées en dernier : le doublon écarté d'une
+        // sauvegarde ne prend pas la place de la course gardée.
+        val activeRaces = existingRaces.filter { !it.dismissed }.toMutableList()
+        var addedRaces = 0
+        backup.races.filter { (it.date to it.name) !in knownRaces }.sortedWith(compareBy({ it.dismissed }, { it.id })).forEach { saved ->
+            val race = saved.copy(
+                id = 0,
+                briefConversationId = saved.briefConversationId?.let(ids::get),
+                blockReviewConversationId = saved.blockReviewConversationId?.let { if (it == BLOCK_REVIEW_DELETED) it else ids[it] },
             )
+            val twin = if (race.dismissed) -1 else activeRaces.indexOfFirst { RaceDuplicates.same(it, race) }
+            if (twin >= 0) {
+                activeRaces[twin] = RaceDuplicates.completed(activeRaces[twin], race).also { db.races().update(it) }
+            } else {
+                val id = db.races().insert(race)
+                addedRaces++
+                if (!race.dismissed) activeRaces += race.copy(id = id)
+            }
         }
 
         backup.dailyMetrics.forEach { db.metrics().upsert(MetricsParser.merge(db.metrics().get(it.date), it)) }
@@ -228,7 +240,7 @@ class BackupManager(
             weeklySummaries = newWeeks.size,
             wellness = backup.wellness.size,
             debriefs = backup.debriefs.size,
-            races = newRaces.size,
+            races = addedRaces,
             dailyMetrics = backup.dailyMetrics.size,
             activities = backup.activities.size,
             conversations = newConversations.size,

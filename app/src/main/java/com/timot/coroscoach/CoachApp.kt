@@ -4,6 +4,7 @@ import android.app.Application
 import com.timot.coroscoach.data.ExportWriter
 import com.timot.coroscoach.data.runCatchingCancellable
 import com.timot.coroscoach.work.Notifier
+import com.timot.coroscoach.work.UpgradeTasks
 import com.timot.coroscoach.work.WorkScheduler
 import kotlinx.coroutines.launch
 
@@ -26,6 +27,8 @@ open class CoachApp : Application() {
         container.appScope.launch {
             container.runner.recoverInterrupted()
             container.corosAuth.restore()
+            // Courses en double et titres sans date déjà en base : avant les tâches, qui en tirent les allures.
+            runCatchingCancellable { UpgradeTasks.runOnce(this@CoachApp, container.db) }
             WorkScheduler.apply(this@CoachApp, container.settings.current(), replace = false)
             runCatchingCancellable { WorkScheduler.realign(this@CoachApp, container.settings.current()) }
             // Anciens exports de santé restés dans Téléchargements/CoachCOROS : supprimés une fois.

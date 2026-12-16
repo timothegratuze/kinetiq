@@ -11,6 +11,7 @@ import com.timot.coroscoach.agent.AgendaRules
 import com.timot.coroscoach.agent.AgentMode
 import com.timot.coroscoach.agent.DateWindow
 import com.timot.coroscoach.agent.Prompts
+import com.timot.coroscoach.agent.RecoveryWeek
 import com.timot.coroscoach.agent.ScheduleParser
 import com.timot.coroscoach.agent.SnapshotSection
 import com.timot.coroscoach.agent.WeekBrief
@@ -85,13 +86,17 @@ object SundayFlow {
         val heat = runCatchingCancellable { heatExpected(container, start) }.getOrNull()
         val prepared = week.copy(agendaSummary = agenda, briefPreparedAt = week.briefPreparedAt ?: System.currentTimeMillis(), heatExpected = heat ?: week.heatExpected)
         container.db.frames().updateWeek(prepared)
-        if (notify) Notifier.showWeekBrief(context, prepared, reviewText(container, prepared), alert(container.db, start, today))
+        if (notify) Notifier.showWeekBrief(context, prepared, reviewText(container, prepared), alert(container.db, start, today), recovery(container, prepared)?.headline)
         return "brief de la semaine du ${start.format(SHORT)} préparé" + review?.let { " ; $it" }.orEmpty()
     }
 
     /** Alerte de volume pour la notification du brief (3 semaines sous 85 % de la cible), ou null ; une erreur de lecture ne la bloque pas. */
     suspend fun alert(db: CoachDatabase, start: LocalDate, today: LocalDate): String? =
         runCatchingCancellable { WeekBrief.underLoad(db, start, today) }.getOrNull()?.notice()
+
+    /** Annonce de la semaine de récup (notification et écran), ou null ; une erreur de lecture ne bloque pas le brief. */
+    suspend fun recovery(container: AppContainer, week: FrameWeekEntity): RecoveryWeek.Announcement? =
+        runCatchingCancellable { RecoveryWeek.announce(container.db, week, WeekShape.from(container.settings.current())) }.getOrNull()
 
     /**
      * Bilan hebdo de la semaine écoulée, fait juste avant le brief et rattaché à la semaine [start] : il part dans la
@@ -212,7 +217,7 @@ class WeekKindReceiver : BroadcastReceiver() {
                 SundayFlow.week(container.db, start)?.let { (_, week) ->
                     val updated = week.copy(weekKind = kind)
                     container.db.frames().updateWeek(updated)
-                    Notifier.showWeekBrief(context, updated, SundayFlow.reviewText(container, updated), SundayFlow.alert(container.db, start, container.today()))
+                    Notifier.showWeekBrief(context, updated, SundayFlow.reviewText(container, updated), SundayFlow.alert(container.db, start, container.today()), SundayFlow.recovery(container, updated)?.headline)
                 }
             } finally {
                 pending.finish()

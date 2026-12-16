@@ -45,12 +45,15 @@ object WeekBrief {
         strengthLine: String? = null,
         /** Ligne vélo de la semaine type ([WeekShape.bikeLine]). */
         bikeLine: String = "Vélo d'endurance en complément si l'athlète en fait.",
+        /** Temps d'entraînement habituel et visé d'une semaine de récup ([RecoveryWeek.hours]), ou null. */
+        hours: RecoveryWeek.Hours? = null,
     ): String = buildString {
         val start = LocalDate.parse(target.weekStart)
         appendLine("## Brief de la semaine (calculé par l'app)")
         appendLine("Semaine du ${start.format(SHORT)} au ${start.plusDays(6).format(SHORT)} : ${weeks.indexOf(target) + 1}/${weeks.size} de la charpente (${FrameText.title(frame, weeks.size)}).")
         appendLine("Cibles : ${FrameText.line(target)}.")
         appendLine("Pourquoi : ${target.why}" + (target.raceNote?.let { " $it" } ?: ""))
+        if (target.deload) appendLine(RecoveryWeek.briefLine(hours))
         if (testDue) appendLine("Test de 5 km à placer cette semaine (aucune course ni test depuis 7 semaines) : il recalera les allures de référence.")
         FrameText.kindLabel(target.weekKind)?.let { appendLine("Type de semaine choisi par l'athlète : $it.") }
         appendLine("Jours de course : ${frame.runDays} par semaine" + (availability?.trim()?.trimEnd('.')?.takeIf { it.isNotBlank() }?.let { " ; disponibilités (profil) : $it" } ?: "") + ".")
@@ -88,21 +91,10 @@ object WeekBrief {
             // Règle de placement (jambes, veille, écart) : dans les consignes du modèle (« Entraînement hybride »), pas répétée ici.
             "Muscu : séances de la bibliothèque COROS (queryWorkoutLibrary, puis scheduleWorkout), placées selon « Entraînement hybride » ; " +
                 "le correcteur ne lit que leur nom (pas leur contenu) : la règle de la veille d'une séance clé repose sur toi. " +
-                (if (target.deload) "$DELOAD_STRENGTH " else "") +
                 "$bikeLine Pas de padel.",
         )
         swim?.let { appendLine(it) }
     }.trim()
-
-    /**
-     * Semaine allégée de la charpente : la muscu s'allège avec la course. Aligner les semaines allégées des disciplines
-     * est une pratique de terrain, sans étude (choix à valider) ; le deload lui-même est un consensus de praticiens, pas
-     * une intervention prouvée (Bell 2023, Delphi). Charges gardées : une séance par semaine à intensité gardée entretient
-     * la force (Spiering 2021, revue) ; pas d'arrêt complet : une semaine d'arrêt a réduit la force du bas du corps face à
-     * l'entraînement continu (Coleman 2024, PeerJ).
-     */
-    const val DELOAD_STRENGTH =
-        "Semaine allégée pour la muscu aussi : charges gardées, moins de séries, loin de l'échec ; pas d'arrêt complet."
 
     /** Semaine à générer : celle qui commence (lundi suivant, ou aujourd'hui si c'est lundi). */
     fun targetStart(today: LocalDate): LocalDate = FramePlanner.start(today)
@@ -129,7 +121,8 @@ object WeekBrief {
         val strengthLine = StrengthTarget.line(shape.strength, target, doneLastWeek)
         return render(
             frame, weeks, target, past, inTarget, db.profile().get()?.availability, testDue, review,
-            SwimLadder.briefLine(swims, start, shape.swim), underLoad, strengthLine, shape.bikeLine(),
+            SwimLadder.briefLine(swims, start, shape.swim, target.deload), underLoad, strengthLine, shape.bikeLine(target.deload),
+            if (target.deload) RecoveryWeek.hours(db, weeks, start) else null,
         )
     }
 

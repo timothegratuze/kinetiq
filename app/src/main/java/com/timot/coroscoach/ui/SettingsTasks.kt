@@ -235,6 +235,6 @@ private fun MonthlySection(st: SettingsState) {
         "Bilan du mois",
         s.monthlyEnabled,
         { v -> st.applyNow { it.copy(monthlyEnabled = v) } },
-        caption = "Bilan du mois écoulé, le 1er à ${s.weeklyHour} h",
+        caption = "Bilan du mois écoulé, début du mois à ${s.weeklyHour} h",
     )
 }

@@ -1,6 +1,7 @@
 package com.timot.coroscoach.work
 
 import android.content.Context
+import androidx.room.withTransaction
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.timot.coroscoach.AppContainer
@@ -8,11 +9,14 @@ import com.timot.coroscoach.CoachApp
 import com.timot.coroscoach.agent.AgentMode
 import com.timot.coroscoach.agent.AgentRunner
 import com.timot.coroscoach.agent.BlockReview
+import com.timot.coroscoach.agent.ChatLabels
 import com.timot.coroscoach.agent.DateWindow
 import com.timot.coroscoach.agent.FrameFlow
 import com.timot.coroscoach.agent.Backyard
 import com.timot.coroscoach.agent.KeyWeather
 import com.timot.coroscoach.agent.RaceDetector
+import com.timot.coroscoach.agent.RaceDuplicates
+import com.timot.coroscoach.agent.RaceHistory
 import com.timot.coroscoach.agent.RaceLabels
 import com.timot.coroscoach.agent.RacePacing
 import com.timot.coroscoach.agent.SnapshotSection
@@ -40,31 +44,50 @@ object RaceFlow {
     /** Horizon du repérage des courses : tout ce que COROS accepte de planifier (J+90), pour voir la course objectif tôt. */
     const val DETECT_DAYS = 89
 
-    /** Ajoute les courses repérées dans le calendrier COROS (90 j) ; ne recrée jamais une course ignorée. */
+    /**
+     * Ajoute les courses repérées dans le calendrier COROS (90 j) ; ne recrée jamais une course ignorée, ni une course
+     * déjà là ce jour-là sous un autre nom (saisie à la main, ou séance COROS renommée).
+     */
     suspend fun syncFromCoros(container: AppContainer, scheduleText: String? = null): Int {
         val text = scheduleText ?: container.snapshot.fetch(SnapshotSection.SCHEDULE, DateWindow(0, DETECT_DAYS)) ?: return 0
-        val existing = container.db.races().all()
+        val existing = container.db.races().all().toMutableList()
         var added = 0
         RaceDetector.detect(ScheduleParser.parse(text)).forEach { detected ->
-            val known = existing.any { it.date == detected.date && (it.name == detected.name || it.source == "coros") }
+            val race = RaceEntity(
+                name = detected.name,
+                date = detected.date,
+                distanceKm = detected.distanceKm,
+                priority = detected.priority,
+                // Temps visé écrit dans le nom COROS (« 43:00-43:30 ») : repris comme objectif.
+                goal = RaceLabels.goalFromName(detected.name, detected.distanceKm).orEmpty(),
+                sport = detected.sport,
+                elevationGainM = detected.elevationGainM,
+                source = "coros",
+            )
+            // Même règle que add_race : une course par jour, triathlon à part.
+            val known = existing.any {
+                it.date == race.date && (it.name == race.name || it.source == "coros" || RaceHistory.isTriathlon(it) == RaceHistory.isTriathlon(race))
+            }
             if (!known) {
-                container.db.races().insert(
-                    RaceEntity(
-                        name = detected.name,
-                        date = detected.date,
-                        distanceKm = detected.distanceKm,
-                        priority = detected.priority,
-                        // Temps visé écrit dans le nom COROS (« 43:00-43:30 ») : repris comme objectif.
-                        goal = RaceLabels.goalFromName(detected.name, detected.distanceKm).orEmpty(),
-                        sport = detected.sport,
-                        elevationGainM = detected.elevationGainM,
-                        source = "coros",
-                    ),
-                )
+                container.db.races().insert(race)
+                existing += race
                 added++
             }
         }
         return added
+    }
+
+    /**
+     * Courses en double ([RaceDuplicates]) mises dans « Courses ignorées », où elles restent réactivables ; la première
+     * enregistrée est gardée. Renvoie le nombre de doublons écartés.
+     */
+    suspend fun ignoreDuplicates(db: CoachDatabase): Int = db.withTransaction {
+        val duplicates = RaceDuplicates.find(db.races().all())
+        duplicates.forEach { d ->
+            db.races().update(d.kept)
+            db.races().update(d.extra.copy(dismissed = true))
+        }
+        duplicates.size
     }
 
     /** Courses dans 0 à 2 jours dont le briefing reste à faire. */
@@ -129,7 +152,7 @@ object RaceFlow {
             append(if (days > 0) " Elle a lieu dans $days jour(s)." else " C'est aujourd'hui.")
             pacing?.let { append("\nPlan d'allure calculé par l'app (sans IA) :\n$it") }
         }
-        val conversationId = container.runner.newConversation(AgentMode.RACE, trigger, hiddenTrigger = true)
+        val conversationId = container.runner.newConversation(AgentMode.RACE, trigger, hiddenTrigger = true, title = ChatLabels.briefTitle(race))
         container.db.races().update(race.copy(briefSent = race.briefSent || markSent, briefConversationId = conversationId))
         return conversationId
     }

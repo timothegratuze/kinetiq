@@ -87,14 +87,18 @@ object SwimLadder {
         DayOfWeek.FRIDAY to "ven.", DayOfWeek.SATURDAY to "sam.", DayOfWeek.SUNDAY to "dim.",
     )
 
-    /** Ligne du brief de la semaine ; null si l'athlète n'a pas nagé depuis 4 semaines (rien à planifier). */
-    fun briefLine(sessions: List<Done>, weekStart: LocalDate, perWeek: Int? = null): String? {
+    /**
+     * Ligne du brief de la semaine ; null si l'athlète n'a pas nagé depuis 4 semaines (rien à planifier). [recovery] :
+     * semaine de récup, on reste à l'étape de la semaine d'avant même si elle vient d'être validée.
+     */
+    fun briefLine(sessions: List<Done>, weekStart: LocalDate, perWeek: Int? = null, recovery: Boolean = false): String? {
         // Sans réglage : rien à planifier si l'athlète n'a pas nagé depuis 4 semaines. Avec la semaine type : son nombre
         // de séances (0 = pas de natation), même sans natation récente (reprise à l'étape calculée).
         if (perWeek != null && perWeek <= 0) return null
         if (perWeek == null && sessions.none { it.date < weekStart && it.date >= weekStart.minusDays(RECENT_DAYS) }) return null
         val count = perWeek ?: PER_WEEK
-        val s = step(sessions, weekStart)
+        val reached = step(sessions, weekStart)
+        val s = if (recovery) minOf(reached, step(sessions, weekStart.minusWeeks(1)), compareBy { it.n }) else reached
         val days = habitualDays(sessions, weekStart).take(count).joinToString(" et ") { DAY_FR.getValue(it) }
         val next = STEPS.getOrNull(s.n)
         return buildString {
@@ -105,7 +109,8 @@ object SwimLadder {
             append("Modèle absent de la bibliothèque : n'invente pas de séance, dis-le à l'athlète. ")
             append("Étape ${s.n}/${STEPS.size}, série principale ${s.main}")
             append(
-                if (next != null) " ; étape suivante après $PER_WEEK séances dans la semaine et ${s.mainM} m nagés sans pause (calcul de l'app)."
+                if (recovery) " ; semaine de récup : nage facile, l'étape suivante attendra la semaine d'après."
+                else if (next != null) " ; étape suivante après $PER_WEEK séances dans la semaine et ${s.mainM} m nagés sans pause (calcul de l'app)."
                 else " ; dernière étape, en entretien.",
             )
         }

@@ -71,7 +71,7 @@ object PredictionCheck {
     /** Course sur route courue pour le temps, avec un résultat et une distance. */
     fun eligible(race: RaceEntity): Boolean =
         RaceHistory.time(race) != null && !race.dismissed && race.priority != RacePriority.C &&
-            GoalSuggestion.isRoadRun(race) && !GoalSuggestion.isCasual(race) && (race.distanceKm ?: race.resultDistanceKm) != null
+            GoalSuggestion.isRoadRun(race) && !GoalSuggestion.notRaced(race) && (race.distanceKm ?: race.resultDistanceKm) != null
 
     /** Périodes de prédictions utiles : les [EVE_DAYS] jours avant chaque course comparable (début inclus, course exclue). */
     fun windows(races: List<RaceEntity>): List<Pair<String, String>> = races.filter(::eligible).mapNotNull { race ->
@@ -193,6 +193,6 @@ object PredictionCheck {
 
     /** Prochaine course comparable : A ou B à venir, sur route, à distance standard. */
     fun next(races: List<RaceEntity>, today: LocalDate): RaceEntity? = races
-        .filter { !it.dismissed && it.priority != RacePriority.C && it.date >= today.toString() && GoalSuggestion.isRoadRun(it) && !GoalSuggestion.isCasual(it) && RaceResults.Standard.of(it.distanceKm) != null }
+        .filter { !it.dismissed && it.priority != RacePriority.C && it.date >= today.toString() && GoalSuggestion.isRoadRun(it) && !GoalSuggestion.notRaced(it) && RaceResults.Standard.of(it.distanceKm) != null }
         .minByOrNull { it.date }
 }

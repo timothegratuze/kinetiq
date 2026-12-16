@@ -180,7 +180,7 @@ fun JournalScreen(container: AppContainer, onBack: () -> Unit, openChat: (Long) 
                 CheckInFlow.enqueueDecision(context, today)
                 true
             } else if (container.settings.current().checkInEnabled) {
-                WorkScheduler.runNow(context, AgentMode.CHECKIN)
+                WorkScheduler.runNow(context, AgentMode.CHECKIN, anyTime = false)
                 true
             } else {
                 false

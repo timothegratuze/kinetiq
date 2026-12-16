@@ -313,8 +313,9 @@ class CoachAgent(
         val raceHistoryText = if (mode == AgentMode.CHECKIN || mode == AgentMode.DEBRIEF) null else runCatchingCancellable {
             RaceHistory.describe(races, checkReport?.riegel, today)
         }.getOrNull()
-        // Allures de référence (course ou test récents, sinon seuil COROS) : pas pour le check-in.
-        val pacesText = if (mode == AgentMode.CHECKIN) null else runCatchingCancellable {
+        // Allures de référence (course ou test récents, sinon seuil COROS), dans tous les modes : sans elles, le check-in
+        // citait les zones du profil, différentes de celles de la séance du jour.
+        val pacesText = runCatchingCancellable {
             val activities = db.metrics().activitiesBetween(today.minusDays(PaceCalibration.RECENT_DAYS).toString(), today.toString())
             PaceCalibration.calibrate(races, activities, IntensityMix.threshold(recentPredictions, today.toString()), checkReport?.riegel, today)
                 ?.let { FrameFlow.offset(db, it) }

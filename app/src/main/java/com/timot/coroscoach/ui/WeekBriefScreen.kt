@@ -104,6 +104,10 @@ fun WeekBriefScreen(
     var review by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(reviewId) { review = reviewId?.let { runCatchingCancellable { container.runner.visibleReply(it) }.getOrNull() } }
 
+    // Semaine de récup : annonce relue si les cibles changent.
+    var recovery by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(week?.weekStart, week?.deload, week?.effectiveKm) { recovery = week?.let { SundayFlow.recovery(container, it)?.notice } }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -134,6 +138,7 @@ fun WeekBriefScreen(
                     BlockLabel("Cibles de la semaine", color = MaterialTheme.colorScheme.primary)
                     Text("calculées depuis ton plan", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(FrameText.line(w), style = MaterialTheme.typography.bodyLarge)
+                    recovery?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                     Text(w.why + (w.raceNote?.let { " $it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

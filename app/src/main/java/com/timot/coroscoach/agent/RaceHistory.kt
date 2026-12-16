@@ -324,7 +324,7 @@ object RaceHistory {
 
     fun progress(races: List<RaceEntity>, exponent: Double = GoalSuggestion.RIEGEL): List<Progress> {
         // Courses C et accompagnements : pas courues pour le temps, elles fausseraient la tendance.
-        val timed = races.filter { !it.dismissed && time(it) != null && it.priority != RacePriority.C && !GoalSuggestion.isCasual(it) }
+        val timed = races.filter { !it.dismissed && time(it) != null && it.priority != RacePriority.C && !GoalSuggestion.notRaced(it) }
         val road = timed.filter { kind(it) == Kind.ROAD }
         return buildList {
             val tenK = road.mapNotNull { r ->

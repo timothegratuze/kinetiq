@@ -19,12 +19,12 @@ class StrengthTargetTest {
     }
 
     @Test
-    fun `affutage et recuperation en entretien, semaine allegee plafonnee`() {
+    fun `affutage, recuperation et semaine de recup a une seance`() {
         val strong = StrengthTarget.preference("STRENGTH", 4)
         assertEquals(4, StrengthTarget.forWeek(strong, week(RaceModels.Phase.SPECIFIC)))
         assertEquals(StrengthTarget.MAINTENANCE, StrengthTarget.forWeek(strong, week(RaceModels.Phase.TAPER)))
         assertEquals(StrengthTarget.MAINTENANCE, StrengthTarget.forWeek(strong, week(RaceModels.Phase.RECOVERY)))
-        assertEquals(StrengthTarget.DELOAD_MAX, StrengthTarget.forWeek(strong, week(RaceModels.Phase.BASE, deload = true)))
+        assertEquals(StrengthTarget.DELOAD, StrengthTarget.forWeek(strong, week(RaceModels.Phase.BASE, deload = true)))
         assertEquals(4, StrengthTarget.forWeek(strong, null))
     }
 
@@ -34,6 +34,10 @@ class StrengthTargetTest {
         assertEquals(
             "Muscu visée : 1 séance cette semaine (priorité course, défaut de l'app ; affûtage : entretien, intensité gardée, volume réduit) ; faites la semaine dernière : 2.",
             line,
+        )
+        assertEquals(
+            "Muscu visée : 1 séance cette semaine (priorité course, défaut de l'app ; semaine de récup : charges −10 à −15 %, moitié moins de séries, 3 à 4 répétitions en réserve).",
+            StrengthTarget.line(StrengthTarget.preference("RUN", 0), week(RaceModels.Phase.BASE, deload = true)),
         )
         val chosen = StrengthTarget.line(StrengthTarget.preference("STRENGTH", 3), null)
         assertTrue(chosen, chosen.startsWith("Muscu visée : 3 séances cette semaine (priorité force, réglage de l'athlète)"))

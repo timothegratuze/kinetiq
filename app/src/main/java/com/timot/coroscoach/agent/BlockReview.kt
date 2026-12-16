@@ -76,6 +76,15 @@ object BlockReview {
         return period(race, races) != null
     }
 
+    /**
+     * Bilan de bloc fait ou attendu pour une course de ces 7 derniers jours : il couvre déjà le mois écoulé, le bilan
+     * mensuel du même moment raconterait la même chose.
+     */
+    fun coversMonth(races: List<RaceEntity>, today: LocalDate): Boolean = races.any { race ->
+        val day = date(race.date) ?: return@any false
+        ChronoUnit.DAYS.between(day, today) in 0..MAX_DELAY_DAYS && period(race, races) != null
+    }
+
     /** Fenêtre du bilan passée depuis moins de 30 jours : une discussion de bilan restée vide peut être retirée. */
     fun expired(race: RaceEntity, today: LocalDate): Boolean {
         val day = date(race.date) ?: return false
