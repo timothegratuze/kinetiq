@@ -28,6 +28,9 @@ class WeekShapeTest {
         assertTrue(shape.describe(), shape.describe().contains("muscu 4 (priorité force, réglage de l'athlète)"))
         assertEquals("Pas de vélo cette semaine (réglage de l'athlète).", WeekShape(bike = 0).bikeLine())
         assertEquals("Vélo d'endurance : 1 sortie cette semaine, en complément de la course (réglage de l'athlète).", WeekShape(bike = 1).bikeLine())
+        // Semaine de récup : une sortie facile et courte, quel que soit le réglage ; 0 reste 0.
+        assertEquals("Vélo : 1 sortie facile cette semaine, 1 h 30 au plus (semaine de récup).", WeekShape(bike = 3).bikeLine(recovery = true))
+        assertEquals("Pas de vélo cette semaine (réglage de l'athlète).", WeekShape(bike = 0).bikeLine(recovery = true))
     }
 
     @Test

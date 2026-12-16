@@ -6,12 +6,14 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.timot.coroscoach.agent.AgentMode
 import com.timot.coroscoach.data.SecureStore
+import com.timot.coroscoach.data.db.ActivityLogEntity
 import com.timot.coroscoach.data.db.FrameWeekEntity
 import com.timot.coroscoach.data.db.PlanFrameEntity
 import com.timot.coroscoach.data.db.WeekKind
 import com.timot.coroscoach.testutil.TestCoachApp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -40,11 +42,11 @@ class SundayFlowTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(app)
     }
 
-    private suspend fun frame() {
+    private suspend fun frame(deload: Boolean = false) {
         val id = db.frames().insert(PlanFrameEntity(raceName = "Cursa", raceDate = start.plusWeeks(6).toString(), distance = "TEN_K", startDate = start.toString(), runDays = 4, baseKm = 30.0, peakKm = 36.0))
         db.frames().insertWeeks(
             listOf(0L, 1L).map { k ->
-                FrameWeekEntity(id, start.plusWeeks(k).toString(), "SPECIFIC", targetKm = 34.0, longRunMaxMin = 80, keys = "VO2,THRESHOLD,LONG", why = "Spécifique : VO2max et seuil.")
+                FrameWeekEntity(id, start.plusWeeks(k).toString(), "SPECIFIC", deload = deload, targetKm = 34.0, longRunMaxMin = 80, keys = "VO2,THRESHOLD,LONG", why = "Spécifique : VO2max et seuil.")
             },
         )
     }
@@ -68,6 +70,7 @@ class SundayFlowTest {
         assertEquals("Bilan et semaine du ${start.format(DateTimeFormatter.ofPattern("d/MM"))} à relire avant l'envoi", notification.extras.getString("android.title"))
         assertEquals("Semaine solide, sortie longue tenue.", notification.extras.getCharSequence("android.text").toString())
         assertTrue(notification.extras.getCharSequence("android.bigText").toString().startsWith("Semaine écoulée : Semaine solide, sortie longue tenue."))
+        assertFalse(notification.extras.getCharSequence("android.bigText").toString().contains("récup"))
         assertEquals(3, notification.actions.size)
         // Déjà fait : relancer le brief ne refait pas le bilan.
         val llmCalls = app.coros.count("llm")
@@ -92,6 +95,36 @@ class SundayFlowTest {
         val calls = app.coros.count("llm")
         assertEquals(id, SundayFlow.send(container, start, today, wait = true))
         assertEquals(calls, app.coros.count("llm"))
+    }
+
+    @Test
+    fun `semaine de recup - annoncee dans la notification et demandee au coach`() = runBlocking {
+        app.connectCoros()
+        container.secure.put(SecureStore.LLM_API_KEY, "AIza-test")
+        frame(deload = true)
+        // 8 h par semaine, toutes disciplines, les 3 semaines d'avant.
+        db.metrics().upsertActivities(
+            (1L..3L).flatMap { k ->
+                listOf("100" to 5, "402" to 2, "200" to 1).map { (type, hours) ->
+                    ActivityLogEntity("a$k-$type", start.minusWeeks(k).toString(), "Sport $type", "Séance", durationSeconds = hours * 3600, sportType = type)
+                }
+            },
+        )
+        app.coros.onLlm = { "Semaine solide." }
+        SundayFlow.prepare(app, container, today)
+        val notification = shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(Notifier.WEEK_BRIEF_ID)
+        assertEquals("Bilan et semaine de récup du ${start.format(DateTimeFormatter.ofPattern("d/MM"))} à relire avant l'envoi", notification.extras.getString("android.title"))
+        val text = notification.extras.getCharSequence("android.bigText").toString()
+        val notice = "Semaine de récup : course 34 km ; muscu 1 séance (charges −10 à −15 %, moitié moins de séries, 3 à 4 répétitions en réserve) ; " +
+            "vélo facile, 1 h 30 au plus ; natation facile ; un jour de repos complet. En tout, environ 5 h 30 au lieu de 8 h."
+        assertTrue(text, text.startsWith("Semaine de récup : toutes les disciplines s'allègent, environ 5 h 30 au lieu de 8 h.\nSemaine écoulée : Semaine solide."))
+        assertEquals(notice, SundayFlow.recovery(container, SundayFlow.week(db, start)!!.second)!!.notice)
+
+        val brief = SundayFlow.brief(container, start, today)!!
+        assertTrue(brief, brief.contains("\nSemaine de récup : annonce-la à l'athlète dès la première phrase de ton message"))
+        assertTrue(brief, brief.contains("temps total autour de 5 h 30, toutes disciplines (8 h en moyenne les semaines d'avant)"))
+        assertTrue(brief, brief.contains("Muscu visée : 1 séance cette semaine"))
+        assertTrue(brief, brief.contains("Vélo : 1 sortie facile cette semaine, 1 h 30 au plus"))
     }
 
     @Test

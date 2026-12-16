@@ -31,6 +31,8 @@ import com.timot.coroscoach.R
 import com.timot.coroscoach.agent.AgendaConflict
 import com.timot.coroscoach.agent.AgendaRules
 import com.timot.coroscoach.agent.AgentMode
+import com.timot.coroscoach.agent.BlockReview
+import com.timot.coroscoach.AppContainer
 import com.timot.coroscoach.agent.DebriefAdvice
 import com.timot.coroscoach.agent.KeyWeather
 import com.timot.coroscoach.agent.MissedSession
@@ -152,19 +154,31 @@ class WeeklyReviewWorker(context: Context, params: WorkerParameters) : CoachRunW
     }
 }
 
-/** Bilan du mois écoulé, le 1er du mois ; replanifie le mois suivant (tâche ponctuelle, un nom par mois). */
+/**
+ * Bilan du mois écoulé, au début du mois ; replanifie le mois suivant (tâche ponctuelle, un nom par mois). Sauté quand un
+ * bilan de fin de bloc vient d'être fait ou arrive ces jours-ci ([BlockReview.coversMonth]).
+ */
 class MonthlyReviewWorker(context: Context, params: WorkerParameters) : CoachRunWorker(context, params) {
     override val mode = AgentMode.MONTHLY
     override val trigger = Prompts.MONTHLY_TRIGGER
     override val notificationTitle = "Bilan du mois"
 
     override suspend fun doWork(): Result {
-        val result = super.doWork()
+        val scheduled = WorkScheduler.MONTHLY in tags
+        val container = (applicationContext as CoachApp).container
+        val covered = scheduled && runCatchingCancellable { coveredByBlock(container) }.getOrDefault(false)
+        val result = if (covered) RunTracker(applicationContext, notificationTitle).skipped("remplacé par le bilan de fin de bloc") else super.doWork()
         // Lancé à la main (bouton de test) : la planification mensuelle n'est pas touchée.
-        if (WorkScheduler.MONTHLY in tags) {
+        if (scheduled) {
             runCatchingCancellable { WorkScheduler.scheduleMonthly(applicationContext, (applicationContext as CoachApp).container.settings.current(), after = LocalDateTime.now().plusHours(1)) }
         }
         return result
+    }
+
+    /** Les bilans de bloc suivent le réglage des courses (tâche du soir) : coupés, le bilan du mois reste. */
+    private suspend fun coveredByBlock(container: AppContainer): Boolean {
+        val s = container.settings.current()
+        return s.eveningEnabled && s.racePrepEnabled && BlockReview.coversMonth(container.db.races().all(), container.today())
     }
 }
 
@@ -316,10 +330,10 @@ object WorkScheduler {
                 drifted(LocalDateTime.ofInstant(Instant.ofEpochMilli(next), zone), target.first, target.second)
         }.keys
         if (stale.isNotEmpty()) apply(context, settings, replace = false, force = stale)
-        // Bilan mensuel (tâche ponctuelle, délai absolu) : replanifié s'il ne tombe plus le 1er à l'heure réglée.
+        // Bilan mensuel (tâche ponctuelle, délai absolu) : replanifié s'il ne tombe plus le jour et à l'heure attendus.
         // Jamais un bilan déjà en nouvel essai (runAttemptCount > 0), ni un déclenchement trop proche.
         if (settings.monthlyEnabled) {
-            val expected = nextMonthly(LocalDateTime.now(), settings.weeklyHour).atZone(zone).toInstant().toEpochMilli()
+            val expected = nextMonthly(LocalDateTime.now(), settings.weeklyHour, reviewDays(settings)).atZone(zone).toInstant().toEpochMilli()
             val monthlyStale = wm.getWorkInfosByTagFlow(MONTHLY).first().any { info ->
                 info.state == WorkInfo.State.ENQUEUED && info.runAttemptCount == 0 &&
                     info.nextScheduleTimeMillis in (now + 24 * 3_600_000L)..<Long.MAX_VALUE &&
@@ -334,11 +348,22 @@ object WorkScheduler {
         return stale
     }
 
-    /** Prochain 1er du mois à l'heure du bilan hebdo, strictement après [after]. */
-    internal fun nextMonthly(after: LocalDateTime, hour: Int): LocalDateTime {
-        var next = after.withDayOfMonth(1).withHour(hour.coerceIn(0, 23)).withMinute(0).withSecond(0).withNano(0)
-        if (!next.isAfter(after)) next = next.plusMonths(1)
-        return next
+    /** Jours qui ont déjà leur discussion automatique : bilan hebdo, et dimanche pour le brief de la semaine. */
+    internal fun reviewDays(settings: Settings): Set<DayOfWeek> = buildSet {
+        if (settings.weeklyEnabled) add(DayOfWeek.of(settings.weeklyDay.coerceIn(1, 7)))
+        if (settings.planningEnabled) add(DayOfWeek.SUNDAY)
+    }
+
+    /**
+     * Prochain bilan du mois à l'heure du bilan hebdo, strictement après [after] : le 1er, ou le premier jour suivant sans
+     * autre bilan ([busy], deux jours au plus : le 3 au plus tard, le bilan porte encore sur le mois civil écoulé).
+     */
+    internal fun nextMonthly(after: LocalDateTime, hour: Int, busy: Set<DayOfWeek> = emptySet()): LocalDateTime {
+        fun of(month: LocalDateTime): LocalDateTime {
+            val first = month.withDayOfMonth(1).withHour(hour.coerceIn(0, 23)).withMinute(0).withSecond(0).withNano(0)
+            return (0L..2L).map(first::plusDays).firstOrNull { it.dayOfWeek !in busy } ?: first
+        }
+        return of(after).takeIf { it.isAfter(after) } ?: of(after.withDayOfMonth(1).plusMonths(1))
     }
 
     /**
@@ -347,7 +372,7 @@ object WorkScheduler {
      */
     fun scheduleMonthly(context: Context, settings: Settings, after: LocalDateTime = LocalDateTime.now()) {
         val now = ZonedDateTime.now()
-        val next = nextMonthly(maxOf(after, now.toLocalDateTime()), settings.weeklyHour)
+        val next = nextMonthly(maxOf(after, now.toLocalDateTime()), settings.weeklyHour, reviewDays(settings))
         val request = OneTimeWorkRequestBuilder<MonthlyReviewWorker>()
             .setInitialDelay(Duration.between(now, next.atZone(now.zone)).toMillis(), TimeUnit.MILLISECONDS)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)
@@ -359,12 +384,15 @@ object WorkScheduler {
 
     fun runNowName(mode: AgentMode) = "run_now_${mode.kind}"
 
-    /** Déclenchement immédiat (bouton de test). Ignoré si un tour du même type est déjà en cours. */
-    fun runNow(context: Context, mode: AgentMode) {
+    /**
+     * Déclenchement immédiat (bouton de test). Ignoré si un tour du même type est déjà en cours. [anyTime] faux (ressenti
+     * enregistré dans le journal) : pas d'avis du check-in si la séance du jour est faite ou le soir.
+     */
+    fun runNow(context: Context, mode: AgentMode, anyTime: Boolean = true) {
         val request = when (mode) {
             AgentMode.WEEKLY -> OneTimeWorkRequestBuilder<WeeklyReviewWorker>().setInputData(workDataOf(WeeklyReviewWorker.KEY_MANUAL to true))
             AgentMode.MONTHLY -> OneTimeWorkRequestBuilder<MonthlyReviewWorker>()
-            else -> OneTimeWorkRequestBuilder<MorningCheckInWorker>().setInputData(workDataOf(MorningCheckInWorker.KEY_MANUAL to true))
+            else -> OneTimeWorkRequestBuilder<MorningCheckInWorker>().setInputData(workDataOf(MorningCheckInWorker.KEY_MANUAL to true, MorningCheckInWorker.KEY_ANY_TIME to anyTime))
         }.setConstraints(network).build()
         WorkManager.getInstance(context).enqueueUniqueWork(runNowName(mode), ExistingWorkPolicy.KEEP, request)
     }
@@ -441,14 +469,16 @@ object Notifier {
     /**
      * Dimanche, une notification en deux parties : bilan de la semaine écoulée ([review], réponse du coach) puis brief
      * de la suivante (cibles, agenda relevé). Un tap ouvre « Semaine prochaine », trois raccourcis notent le type de
-     * semaine. Sans envoi, le brief part tel quel à 22 h, bilan joint.
+     * semaine. Sans envoi, le brief part tel quel à 22 h, bilan joint. [recovery] : annonce d'une semaine de récup.
      */
-    fun showWeekBrief(context: Context, week: FrameWeekEntity, review: String? = null, alert: String? = null) {
+    fun showWeekBrief(context: Context, week: FrameWeekEntity, review: String? = null, alert: String? = null, recovery: String? = null) {
         val start = java.time.LocalDate.parse(week.weekStart).format(java.time.format.DateTimeFormatter.ofPattern("d/MM"))
-        val title = if (review != null) "Bilan et semaine du $start à relire avant l'envoi" else "Semaine du $start : à relire avant l'envoi"
+        val name = if (week.deload) "semaine de récup" else "semaine"
+        val title = if (review != null) "Bilan et $name du $start à relire avant l'envoi" else "${name.replaceFirstChar(Char::uppercase)} du $start : à relire avant l'envoi"
         val targets = com.timot.coroscoach.agent.FrameText.line(week, withReason = false)
         val text = review?.let(::summaryLine)?.take(140) ?: targets
         val big = buildString {
+            recovery?.let { appendLine(it) }
             review?.let { appendLine("Semaine écoulée : ${summaryLine(it)}") }
             appendLine(if (review != null) "Semaine du $start : $targets" else targets)
             alert?.let { appendLine(it) }
@@ -598,6 +628,14 @@ object Notifier {
             .setOnlyAlertOnce(true)
             .setSilent(true)
         post(context, CHECKIN_ID, builder)
+    }
+
+    /** Check-in rempli après la séance ou le soir ([why]) : ressenti noté, sans avis du coach. */
+    fun showCheckInNoted(context: Context, check: DailyCheckEntity, why: String, alerts: List<String>) {
+        val text = why.replaceFirstChar { it.uppercase() } + " : pas d'avis du matin."
+        val big = (listOf(text) + alerts.map { "• $it" } + check.summary + "Ton ressenti est transmis au coach au prochain débrief.").joinToString("\n")
+        val journal = DeepLinks.intent(context).putExtra(EXTRA_OPEN_JOURNAL, true)
+        post(context, CHECKIN_ID, base(context, "Ressenti enregistré", text, big, activityIntent(context, journal, CHECKIN_ID)))
     }
 
     /** Feu vert sans LLM. */

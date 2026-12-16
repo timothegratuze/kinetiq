@@ -21,9 +21,10 @@ data class WeekShape(
         return "Course $run · natation $swim · muscu ${StrengthTarget.base(strength)} (priorité ${strength.priority.label}, $origin) · vélo $bike, par semaine."
     }
 
-    /** Ligne vélo du brief de la semaine. */
-    fun bikeLine(): String =
+    /** Ligne vélo du brief de la semaine ; [recovery] : semaine de récup, une sortie facile et courte ([RecoveryWeek]). */
+    fun bikeLine(recovery: Boolean = false): String =
         if (bike <= 0) "Pas de vélo cette semaine (réglage de l'athlète)."
+        else if (recovery) "Vélo : 1 sortie facile cette semaine, ${RecoveryWeek.text(RecoveryWeek.BIKE_MAX_MIN)} au plus (semaine de récup)."
         else "Vélo d'endurance : $bike sortie${if (bike > 1) "s" else ""} cette semaine, en complément de la course (réglage de l'athlète)."
 
     companion object {

@@ -73,8 +73,9 @@ class RaceLabelsTest {
     fun `libelles des discussions`() {
         assertEquals("Consulté : tours de la séance, météo", ChatLabels.tools(listOf("queryActivityLapData", LocalTools.WEATHER, "queryCustomActivityLapData")))
         assertEquals("Consulté : proposition de séance, outilInconnu", ChatLabels.tools(listOf("updateScheduledWorkout", "outilInconnu")))
-        assertEquals("Débrief · 4 x 1000 m @ 4:22-4:28", ChatLabels.debriefTitle("4 x 1000 m @ 4:22-4:28"))
-        assertTrue(ChatLabels.debriefTitle("SL 18 km dont 3 x 2 km @ 4:30-4:35 — pic de charge majeur").endsWith("…"))
+        assertEquals("Débrief 15/12 · 4 x 1000 m @ 4:22-4:28", ChatLabels.debriefTitle("4 x 1000 m @ 4:22-4:28", "2026-12-15"))
+        assertTrue(ChatLabels.debriefTitle("SL 18 km dont 3 x 2 km @ 4:30-4:35 — pic de charge majeur", "2026-12-15").endsWith("…"))
+        assertEquals("Briefing 18/10 · Cros de Vaise 10 km", ChatLabels.briefTitle(RaceEntity(name = "CROS DE VAISE 10 km — course B : pacing imposé", date = "2026-10-18")))
         assertEquals(3, ChatLabels.suggestions(ConversationKind.DEBRIEF).size)
         assertEquals(emptyList<String>(), ChatLabels.suggestions(ConversationKind.CHAT))
     }

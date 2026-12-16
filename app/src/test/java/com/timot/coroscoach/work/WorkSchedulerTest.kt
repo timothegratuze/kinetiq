@@ -71,6 +71,21 @@ class WorkSchedulerTest {
     }
 
     @Test
+    fun `bilan mensuel decale quand le 1er a deja le bilan hebdo`() {
+        val sunday = setOf(java.time.DayOfWeek.SUNDAY)
+        assertEquals(sunday, WorkScheduler.reviewDays(Settings()))
+        // 1er novembre 2026 : un dimanche, le bilan du mois attend le lundi 2.
+        assertEquals(LocalDateTime.of(2026, 11, 2, 19, 0), WorkScheduler.nextMonthly(LocalDateTime.of(2026, 10, 15, 12, 0), 19, sunday))
+        assertEquals(LocalDateTime.of(2026, 11, 2, 19, 0), WorkScheduler.nextMonthly(LocalDateTime.of(2026, 11, 1, 20, 0), 19, sunday))
+        // Une fois fait, le suivant est en décembre (mardi 1er).
+        assertEquals(LocalDateTime.of(2026, 12, 1, 19, 0), WorkScheduler.nextMonthly(LocalDateTime.of(2026, 11, 2, 20, 0), 19, sunday))
+        // Dimanche et lundi pris : le 3 au plus tard, encore le mois civil écoulé.
+        val both = setOf(java.time.DayOfWeek.SUNDAY, java.time.DayOfWeek.MONDAY)
+        assertEquals(LocalDateTime.of(2026, 11, 3, 19, 0), WorkScheduler.nextMonthly(LocalDateTime.of(2026, 10, 15, 12, 0), 19, both))
+        assertEquals("octobre 2026", com.timot.coroscoach.agent.MonthlyReview.periodFor(java.time.LocalDate.of(2026, 11, 3)).title)
+    }
+
+    @Test
     fun `heures hors plage - bornees, la planification ne plante pas`() {
         val targets = WorkScheduler.targets(Settings(checkInHour = 25, checkInMinute = 75, debriefHour = -1, weeklyHour = 24))
         assertEquals(LocalTime.of(23, 59), targets.getValue("morning_checkin").first)

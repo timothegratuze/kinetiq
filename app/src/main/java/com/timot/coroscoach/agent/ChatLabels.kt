@@ -1,6 +1,10 @@
 package com.timot.coroscoach.agent
 
 import com.timot.coroscoach.data.db.ConversationKind
+import com.timot.coroscoach.data.db.RaceEntity
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 /**
  * Libellés des discussions pour l'athlète (calculs purs, testables) : ce que le coach a consulté, en clair, au lieu
@@ -80,9 +84,19 @@ object ChatLabels {
         else -> emptyList()
     }
 
-    /** Titre d'un débrief : « Débrief · 4 x 1000 m @ 4:22-4:28 », 48 caractères au plus. */
-    fun debriefTitle(session: String): String {
-        val title = "Débrief · " + session.trim()
-        return if (title.length <= 48) title else title.take(47).trimEnd() + "…"
-    }
+    private val DAY = DateTimeFormatter.ofPattern("d/MM", Locale.FRENCH)
+
+    private fun day(iso: String): String = runCatching { LocalDate.parse(iso).format(DAY) }.getOrDefault(iso)
+
+    private fun short(title: String) = if (title.length <= 48) title else title.take(47).trimEnd() + "…"
+
+    /** Titre d'un débrief : « Débrief 15/12 · 4 x 1000 m @ 4:22-4:28 », 48 caractères au plus ; la date distingue les séances libres du même nom. */
+    fun debriefTitle(session: String, date: String): String = short("Débrief ${day(date)} · " + session.trim())
+
+    /** Titre d'un briefing : « Briefing 29/11 · 10 km de Vaise », 48 caractères au plus. */
+    fun briefTitle(race: RaceEntity): String = short("Briefing ${day(race.date)} · " + RaceLabels.shortName(race.name))
+
+    /** Titres d'avant l'ajout de la date, pour dater les discussions déjà en base. */
+    const val UNDATED_BRIEF = "Briefing de course"
+    fun undatedDebriefTitle(session: String): String = short("Débrief · " + session.trim())
 }

@@ -604,13 +604,21 @@ object PlanRules {
     /**
      * Vélo face aux séances clés de course : une sortie intense (nommée comme telle, fractions ou zone intense) ou
      * longue ([BIKE_LONG_SECONDS]) la veille d'une séance clé ou d'une course A ou B est signalée, jamais bloquée
-     * (choix de l'athlète du 02/12/2026).
+     * (choix de l'athlète du 02/12/2026). Semaine de récup : sortie intense ou trop longue signalée aussi.
      */
     private fun bikeCheck(p: Proposed, f: Facts, planned: List<PlanRow>, others: List<Proposed>): List<Violation> {
-        if (!hardBike(p)) return emptyList()
+        val recovery = listOfNotNull(recoveryBike(p, f))
+        if (!hardBike(p)) return recovery
         val next = p.date.plusDays(1)
-        val target = hardDay(next, f, planned, others) ?: return emptyList()
-        return listOf(soft("${bikeLabel(p.intense || KeySession.matches(p.name, null, runOrBike = true))} la veille de $target ${day(next)} : jambes moins fraîches pour la course, vigilance."))
+        val target = hardDay(next, f, planned, others) ?: return recovery
+        return recovery + listOf(soft("${bikeLabel(p.intense || KeySession.matches(p.name, null, runOrBike = true))} la veille de $target ${day(next)} : jambes moins fraîches pour la course, vigilance."))
+    }
+
+    private fun recoveryBike(p: Proposed, f: Facts): Violation? {
+        if (f.frame.none { it.deload && it.weekStart == monday(p.date).toString() }) return null
+        val intense = p.intense || KeySession.matches(p.name, null, runOrBike = true)
+        if (!intense && (p.seconds ?: 0) <= RecoveryWeek.BIKE_MAX_MIN * 60) return null
+        return soft("Semaine de récup : vélo facile, ${RecoveryWeek.text(RecoveryWeek.BIKE_MAX_MIN)} au plus.")
     }
 
     private fun bikeLabel(intense: Boolean) = if (intense) "Sortie vélo intense" else "Sortie vélo longue (2 h et plus)"

@@ -28,16 +28,31 @@ object RaceDetector {
     private val PRIORITY = Regex("""\b(?:course|objectif|priorit[ée])\s*([ABC])\b""", RegexOption.IGNORE_CASE)
     private val DISTANCE = Regex("""(\d+(?:[.,]\d+)?)\s*km\b""", RegexOption.IGNORE_CASE)
 
-    /** Séances qui parlent de la course sans en être une (« veille de course », « allure course »…). */
+    /** Séances qui parlent de la course sans en être une (« veille de course », « allure course », « post-10k »…). */
     private val NOT_RACE = Regex(
-        """\b(veille|lendemain|après|apres|avant|post|pré|pre|allure|rythme|reprise)[- ](de |d'|la )?(course|race|cursa)\b""",
+        """\b(veille|lendemain|après|apres|avant|post|pré|pre|prépa|prepa|allure|rythme|reprise)[- ](de |du |d'|la |le )?(course|race|cursa|10 ?k|5 ?k|semi(?:[- ]?marathon)?|marathon)\b""",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Titre qui commence comme une séance d'entraînement : une course seulement si sa priorité est écrite (« + Course C »). */
+    private val TRAINING = Regex(
+        """^\s*(footing|récup\w*|recup\w*|sortie longue|SL|EF|VMA|fractionné|fractionne|\d+ ?[x×] ?\d+)(?!\w)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** Mots qui ouvrent aussi un nom de course (« Côtes du Rhône semi-marathon ») : une séance si une durée, une répétition ou une allure suit. */
+    private val MAYBE_TRAINING = Regex(
+        """^\s*(endurance|seuil|tempo|VO2 ?max|échauffement|echauffement|côtes)(?!\w).*(\d+ ?[x×] ?\d+|\d+ ?(?:min\b|'|h\b|h\d)|@)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun isTraining(title: String) = TRAINING.containsMatchIn(title) || MAYBE_TRAINING.containsMatchIn(title)
 
     /** Priorité écrite dans le nom (« course A », « objectif B », « priorité C ») ; null sinon. */
     fun priority(title: String): String? = PRIORITY.find(title)?.groupValues?.get(1)?.uppercase()
 
-    fun isRace(title: String): Boolean = KEYWORDS.containsMatchIn(NOT_RACE.replace(title, " "))
+    fun isRace(title: String): Boolean =
+        (!isTraining(title) || priority(title) != null) && KEYWORDS.containsMatchIn(NOT_RACE.replace(title, " "))
 
     fun detect(rows: List<PlanRow>): List<DetectedRace> = rows.mapNotNull { row ->
         val date = row.isoDate ?: return@mapNotNull null

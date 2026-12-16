@@ -40,6 +40,20 @@ object GoalSuggestion {
 
     fun isCasual(race: RaceEntity): Boolean = NO_TIME.containsMatchIn(race.name) || NO_TIME.containsMatchIn(race.goal)
 
+    private const val COMPANION = """avec (?:un|une|des|mon|ma|mes) (?:ami|amie|amis|amies|pote|potes|copain|copine|copains|copines)"""
+    private val WITH_COMPANION = Regex("""\b$COMPANION\b""", RegexOption.IGNORE_CASE)
+
+    /** Dans les notes, seul un accompagnement explicite compte : « plaisir » ou « meneur » y décrivent aussi une course à fond. */
+    private val ACCOMPANIED = Regex("""\b(?:en (?:mode )?accompagnement|en binôme|accompagné $COMPANION)\b""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Course pas courue à fond : pour le plaisir, en accompagnement, ou à l'allure d'un ami (« 50:00 avec un ami »). Son
+     * temps ne dit rien du niveau : il ne compte ni dans les allures de référence, ni dans l'écart à COROS, ni dans la
+     * progression. Elle garde son plan d'allure et son affûtage, contrairement à une course sans temps visé ([isCasual]).
+     */
+    fun notRaced(race: RaceEntity): Boolean =
+        isCasual(race) || WITH_COMPANION.containsMatchIn(race.name) || WITH_COMPANION.containsMatchIn(race.goal) || ACCOMPANIED.containsMatchIn(race.notes)
+
     /**
      * Course à venir, A ou B, de distance connue, sans temps visé (ni course d'accompagnement ou plaisir, ni backyard :
      * son objectif est un nombre de boucles).

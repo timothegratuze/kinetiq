@@ -50,6 +50,19 @@ class RaceDetectorTest {
     }
 
     @Test
+    fun `seance d'entrainement qui cite une distance de course - pas une course, sauf priorite ecrite`() {
+        assertFalse(RaceDetector.isRace("Footing récup 40' (post-10k)"))
+        assertFalse(RaceDetector.isRace("SL 18 km prépa semi"))
+        assertFalse(RaceDetector.isRace("6 x 800 m allure 5k"))
+        assertFalse(RaceDetector.isRace("Seuil 3 x 10 min (marathon)"))
+        // Mots proches d'un début de séance : toujours des courses.
+        assertTrue(RaceDetector.isRace("Course du Seuil 10 km"))
+        assertTrue(RaceDetector.isRace("Côtes du Rhône semi-marathon"))
+        assertTrue(RaceDetector.isRace("Sortie longue 1h + Course C 5 km tempo"))
+        assertTrue(RaceDetector.isRace("5k de Vaise"))
+    }
+
+    @Test
     fun `description pour le coach`() {
         val race = RaceEntity(id = 3, name = "Vaise 10 km", date = "2026-10-18", distanceKm = 10.0, priority = "B", goal = "39:30")
         val text = RaceDetector.describe(race, LocalDate.of(2026, 10, 14))

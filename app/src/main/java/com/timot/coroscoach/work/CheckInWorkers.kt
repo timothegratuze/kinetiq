@@ -26,6 +26,13 @@ import com.timot.coroscoach.CoachApp
 import com.timot.coroscoach.R
 import com.timot.coroscoach.agent.AgentMode
 import com.timot.coroscoach.agent.CheckInDecision
+import com.timot.coroscoach.agent.CheckInTiming
+import com.timot.coroscoach.agent.DateWindow
+import com.timot.coroscoach.agent.PlanRow
+import com.timot.coroscoach.agent.ScheduleParser
+import com.timot.coroscoach.agent.SwapPlanner
+import com.timot.coroscoach.data.SyncMemo
+import com.timot.coroscoach.data.db.ActivityLogEntity
 import com.timot.coroscoach.agent.PlanRules
 import com.timot.coroscoach.agent.SessionAdjust
 import com.timot.coroscoach.agent.SessionWhy
@@ -68,6 +75,9 @@ class MorningCheckInWorker(context: Context, params: WorkerParameters) : Corouti
 
         /** Lancé depuis Réglages (bouton de test) : une notification part toujours. */
         const val KEY_MANUAL = "manual"
+
+        /** Avis du coach demandé quelle que soit l'heure (bouton de test des Réglages) ; faux depuis le journal : voir [CheckInTiming]. */
+        const val KEY_ANY_TIME = "any_time"
 
         /** Jusqu'à 3 nouveaux essais espacés de 45 min (2 h 15 après l'heure du check-in au plus tard), puis question sans la nuit. */
         const val NIGHT_RETRIES = 3
@@ -132,7 +142,7 @@ class MorningCheckInWorker(context: Context, params: WorkerParameters) : Corouti
         return if (container.db.wellness().get(date) != null) {
             // Ressenti déjà saisi ce matin : on décide tout de suite.
             try {
-                CheckInFlow.decide(applicationContext, container, date, runAttemptCount)
+                CheckInFlow.decide(applicationContext, container, date, runAttemptCount, anyTime = inputData.getBoolean(KEY_ANY_TIME, false))
             } catch (e: Exception) {
                 // Tâche arrêtée : WorkManager la relance, pas de tâche de décision en plus.
                 if (e is CancellationException) currentCoroutineContext().ensureActive()
@@ -319,8 +329,9 @@ object CheckInFlow {
     /**
      * Feu vert local si signaux COROS et ressenti sont bons ; sinon tour d'agent (LLM).
      * Déjà confié au coach → rien ; feu vert déjà donné → ré-évalué seulement si le ressenti s'est dégradé.
+     * Séance déjà faite ou soirée ([CheckInTiming]) : ressenti noté, sans discussion, sauf ressenti négatif ou [anyTime].
      */
-    suspend fun decide(context: Context, container: AppContainer, date: String, attempt: Int = 0) {
+    suspend fun decide(context: Context, container: AppContainer, date: String, attempt: Int = 0, anyTime: Boolean = false) {
         var check = container.db.dailyChecks().get(date) ?: return
         if (check.status == DailyCheckStatus.COACH) {
             if (!BackgroundTurn.orphaned(container.runner, container.db, turnKey(date), check.conversationId)) return
@@ -342,6 +353,19 @@ object CheckInFlow {
         val alerts = if (guidance?.mutePhysioAlerts == true) emptyList() else check.alerts.lines().filter { it.isNotBlank() }
         // Charge (Foster, VFC 7/28 j, ratio COROS) : affichée sans déclencher l'IA, transmise si le coach est appelé.
         val load = LoadSignals.lines(container, day, check.todayWorkouts.lines().filter { it.isNotBlank() })
+        val done = doneToday(container, date)
+        val over = when {
+            anyTime -> null
+            day.isBefore(container.today()) -> CheckInTiming.DAY_OVER
+            else -> CheckInTiming.over(check.todayWorkouts.lines(), done, container.now().toLocalTime())
+        }
+        val unwell = CheckInDecision.decide(emptyList(), wellness) is CheckInDecision.Outcome.AskCoach
+        if (over != null && !unwell) {
+            if (check.status == DailyCheckStatus.LOCAL) return
+            container.db.dailyChecks().upsert(check.copy(status = DailyCheckStatus.LOCAL))
+            Notifier.showCheckInNoted(context, check, over, alerts)
+            return
+        }
         // Séance clé du jour sur des jambes chargées : commutation sans IA, prioritaire sur le feu vert et l'allègement.
         // Douleur ou ressenti négatif déclaré : pas de commutation (LegSwitchFlow.Result.Unwell), le coach est appelé.
         if (runCatchingCancellable { legSwitch(context, container, check, day) }.getOrDefault(false)) return
@@ -354,10 +378,26 @@ object CheckInFlow {
             is CheckInDecision.Outcome.AskCoach -> {
                 // Signal faible et séance du jour écrite par l'app : traité sans IA (séance allégée ou gardée).
                 if (runCatchingCancellable { localAdjust(context, container, check, alerts, outcome.reasons, load) }.getOrDefault(false)) return
-                askCoach(context, container, check, wellness, outcome.reasons, load, attempt)
+                askCoach(context, container, check, wellness, outcome.reasons, load, attempt, CheckInTiming.describe(done, container.now().toLocalTime()))
             }
         }
     }
+
+    /**
+     * Activités du jour, relues dans COROS si la dernière lecture a plus de 10 min (check-in rempli après la séance) ;
+     * celles déjà en base quand COROS ne répond pas.
+     */
+    private suspend fun doneToday(container: AppContainer, date: String): List<ActivityLogEntity> {
+        val recent = container.syncMemo.lastAt(SyncMemo.Kind.ACTIVITIES)?.let { System.currentTimeMillis() - it < ACTIVITIES_FRESH_MS } == true
+        if (!recent && date == container.today().toString()) {
+            runCatchingCancellable {
+                container.snapshot.fetch(SnapshotSection.ACTIVITIES, DateWindow(0, 0))?.let { container.dashboardSync.storeActivities(it) }
+            }
+        }
+        return container.db.metrics().activitiesBetween(date, date)
+    }
+
+    private const val ACTIVITIES_FRESH_MS = 10 * 60_000L
 
     /**
      * Commutation jambes de la séance clé du jour ([LegSwitchFlow]) : carte et notification à la place du check-in.
@@ -373,13 +413,26 @@ object CheckInFlow {
         return true
     }
 
-    /** Séance de course du jour écrite par l'app (la plus récente), ses arguments et sa lecture par le correcteur. */
-    private suspend fun todaySession(container: AppContainer, date: String): Triple<PendingActionEntity, JsonObject, PlanRules.Proposed>? =
-        container.db.actions().executedWrites().firstNotNullOfOrNull { a ->
-            val args = runCatching { Json.parseToJsonElement(a.argumentsJson).jsonObject }.getOrNull() ?: return@firstNotNullOfOrNull null
-            val p = PlanRules.parse(a.toolName, args, null)?.takeIf { it.date.toString() == date && it.sport == PlanRules.Sport.RUN } ?: return@firstNotNullOfOrNull null
-            Triple(a, args, p)
+    /**
+     * Séance de course écrite par l'app et présente ce jour-là dans le calendrier COROS, ses arguments (à la date du jour)
+     * et sa lecture par le correcteur ; la séance clé d'abord. Calendrier relu : une séance déplacée ou supprimée dans
+     * COROS depuis son écriture n'est plus celle du jour. Lecture en échec : les séances lues ce matin.
+     */
+    private suspend fun todaySession(container: AppContainer, check: DailyCheckEntity): Triple<PendingActionEntity, JsonObject, PlanRules.Proposed>? {
+        val rows = runCatchingCancellable { container.snapshot.fetch(SnapshotSection.SCHEDULE, DateWindow(0, 0)) }.getOrNull()
+            ?.let(ScheduleParser::parse)?.filter { it.isoDate == check.date }
+            ?: check.todayWorkouts.lines().filter { it.isNotBlank() }.map { PlanRow(it, null, "", check.date) }
+        val sessions = container.db.actions().executedWrites().mapNotNull { a ->
+            val args = runCatching { Json.parseToJsonElement(a.argumentsJson).jsonObject }.getOrNull() ?: return@mapNotNull null
+            val p = PlanRules.parse(a.toolName, args, null)?.takeIf { it.sport == PlanRules.Sport.RUN } ?: return@mapNotNull null
+            val id = SessionWhy.idInPlan(a.resultText)
+            val listed = rows.any { r ->
+                id != null && id == r.idInPlan?.toString() || p.date.toString() == check.date && p.name.trim() == r.title.trim()
+            }
+            if (listed) Triple(a, SwapPlanner.move(args, LocalDate.parse(check.date)), p) else null
         }
+        return sessions.firstOrNull { it.third.key } ?: sessions.firstOrNull()
+    }
 
     /**
      * Check-in par règles ([SessionAdjust]) : séance clé allégée de 25 % proposée (carte et notification « Appliquer »,
@@ -394,8 +447,10 @@ object CheckInFlow {
         reasons: List<String>,
         load: List<String>,
     ): Boolean {
-        val session = todaySession(container, check.date)
-        when (SessionAdjust.decide(alerts, subjective = reasons.size > alerts.size, key = session?.third?.key)) {
+        val subjective = reasons.size > alerts.size
+        // Calendrier relu seulement si la règle peut s'appliquer : un seul signal, faible, sans ressenti négatif.
+        val session = if (!subjective && alerts.singleOrNull()?.let(SessionAdjust::isWeak) == true) todaySession(container, check) else null
+        when (SessionAdjust.decide(alerts, subjective, key = session?.third?.key)) {
             SessionAdjust.Decision.ASK_COACH -> return false
             SessionAdjust.Decision.KEEP -> {
                 if (check.status == DailyCheckStatus.LOCAL) return true
@@ -450,6 +505,7 @@ object CheckInFlow {
         reasons: List<String>,
         load: List<String>,
         attempt: Int,
+        timing: String?,
     ) {
         // Coach non appelable en tâche de fond (clé, accord d'envoi ou analyses automatiques) : les signaux seuls.
         if (!container.aiAllowed(background = true)) {
@@ -472,7 +528,7 @@ object CheckInFlow {
                 container.db.dailyChecks().upsert(check)
             },
         ) {
-            coachTurn(context, container, check, wellness, reasons, load) { conversationId = it }
+            coachTurn(context, container, check, wellness, reasons, load, timing) { conversationId = it }
         }
     }
 
@@ -483,6 +539,7 @@ object CheckInFlow {
         wellness: WellnessEntity?,
         reasons: List<String>,
         load: List<String>,
+        timing: String?,
         started: (conversationId: Long) -> Unit,
     ) {
         // Statut posé avant l'appel LLM pour éviter un double tour si plusieurs réponses arrivent.
@@ -493,6 +550,7 @@ object CheckInFlow {
             append("\nDonnées du jour : ${check.summary}.")
             if (load.isNotEmpty()) append("\nSignaux de charge : ${load.joinToString(" ; ") { it.removePrefix("Alerte : ").removePrefix("• ") }}.")
             wellness?.let { append("\nMon ressenti : ${CheckInDecision.describe(it)}.") }
+            timing?.let { append("\n$it") }
             container.db.races().on(check.date)?.let { append("\nC'est le jour de ma course : ${RaceDetector.describe(it)}.") }
         }
         val conversationId = container.runner.newConversation(AgentMode.CHECKIN, trigger, hiddenTrigger = true)

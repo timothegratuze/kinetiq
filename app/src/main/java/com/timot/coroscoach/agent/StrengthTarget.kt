@@ -15,8 +15,8 @@ import com.timot.coroscoach.data.db.FrameWeekEntity
  * - affûtage et récupération : [MAINTENANCE] séance à intensité gardée, ce qui entretient la force (Spiering 2021, JSCR,
  *   revue ; Rønnestad 2010, cyclistes entraînés). L'appliquer à l'affûtage est un choix de l'app : volume réduit,
  *   intensité gardée (Murach & Bagley 2015 pour la force ; Mujika & Padilla 2003 pour l'endurance) ;
- * - semaine allégée : au plus [DELOAD_MAX] séances, comme le brief le disait déjà (aucune source ne chiffre la fréquence
- *   d'un deload : Bell 2023, consensus Delphi ; choix de l'app).
+ * - semaine de récup (allégée) : [DELOAD] séance plus légère, choix de l'athlète du 16/12/2026 (sources et contenu :
+ *   [RecoveryWeek]).
  */
 object StrengthTarget {
     enum class Priority(val label: String) { RUN("course"), STRENGTH("force") }
@@ -26,7 +26,7 @@ object StrengthTarget {
     const val RUN_DEFAULT = 2
     const val STRENGTH_DEFAULT = 3
     const val MAINTENANCE = 1
-    const val DELOAD_MAX = 2
+    const val DELOAD = 1
 
     /** Réglage stocké (priorité « RUN » / « STRENGTH », séances 0 = défaut) vers la préférence. */
     fun preference(priority: String, sessions: Int): Preference =
@@ -38,7 +38,7 @@ object StrengthTarget {
     fun forWeek(pref: Preference, week: FrameWeekEntity?): Int = when {
         week == null -> base(pref)
         week.phase == RaceModels.Phase.TAPER.name || week.phase == RaceModels.Phase.RECOVERY.name -> minOf(base(pref), MAINTENANCE)
-        week.deload -> minOf(base(pref), DELOAD_MAX)
+        week.deload -> minOf(base(pref), DELOAD)
         else -> base(pref)
     }
 
@@ -50,7 +50,7 @@ object StrengthTarget {
             week == null -> null
             week.phase == RaceModels.Phase.TAPER.name -> "affûtage : entretien, intensité gardée, volume réduit"
             week.phase == RaceModels.Phase.RECOVERY.name -> "récupération : entretien"
-            week.deload -> "semaine allégée"
+            week.deload -> "semaine de récup : ${RecoveryWeek.STRENGTH}"
             else -> null
         }
         return "Muscu visée : $n séance${if (n > 1) "s" else ""} cette semaine (priorité ${pref.priority.label}, $origin" +

@@ -41,7 +41,7 @@ internal fun WeekShapeSettings(st: SettingsState) {
         help = "Le coach et le modèle qui prépare la semaine placent ces séances. Par défaut : ${WeekShape.RUN_DEFAULT} courses, " +
             "${WeekShape.SWIM_DEFAULT} natations, ${StrengthTarget.RUN_DEFAULT} séances de muscu et ${WeekShape.BIKE_DEFAULT} sortie vélo. " +
             "Muscu : ${StrengthTarget.STRENGTH_DEFAULT} par défaut si la force est prioritaire ; en affûtage et en récupération, " +
-            "${StrengthTarget.MAINTENANCE} séance d'entretien à intensité gardée ; en semaine allégée, ${StrengthTarget.DELOAD_MAX} au plus. " +
+            "${StrengthTarget.MAINTENANCE} séance d'entretien à intensité gardée ; en semaine de récup, ${StrengthTarget.DELOAD} séance plus légère, et une seule sortie vélo, facile. " +
             "Les jours de course d'une préparation sont fixés quand elle est construite.",
     )
     CountRow("Course", shape.run, WeekShape.RUN_RANGE) { v -> st.applyNow { it.copy(runSessions = v) } }

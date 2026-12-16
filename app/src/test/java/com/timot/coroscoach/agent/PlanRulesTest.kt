@@ -493,6 +493,14 @@ class PlanRulesTest {
             assertTrue(v.first().text, v.first().text.contains("la veille de « Seuil 2 x 15' »"))
         }
         assertEquals(emptyList<PlanRules.Violation>(), check(bike("Vélo tranquille", 60)))
+        // Semaine de récup de la charpente : 1 h 30 au plus, facile.
+        val recovery = facts(planned = emptyList()).copy(
+            frame = listOf(FrameWeekEntity(frameId = 1, weekStart = "2026-11-02", phase = "BASE", deload = true, targetKm = 24.0, longRunMaxMin = 70, keys = "THRESHOLD,LONG", why = "")),
+        )
+        assertEquals(emptyList<PlanRules.Violation>(), check(bike("Vélo endurance", 90), recovery))
+        listOf(bike("Vélo endurance", 91), bike("Vélo fractionné 5 x 4'", 60)).forEach { p ->
+            assertEquals(p.name, listOf(PlanRules.Violation(Level.SOFT, "Semaine de récup : vélo facile, 1 h 30 au plus.")), check(p, recovery))
+        }
         // Séance clé de course le lendemain d'une sortie vélo intense déjà prévue : vigilance seulement.
         val planned = facts().planned!! + row("2026-11-04", "Vélo fractionné 4 x 8'", 30.0, 90, 401)
         val seuil = proposed("20261105", "Seuil 3 x 10'", intervals, idInPlan = "302")

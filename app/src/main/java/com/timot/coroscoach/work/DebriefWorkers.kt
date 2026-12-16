@@ -419,7 +419,7 @@ object DebriefFlow {
             AgentMode.DEBRIEF,
             trigger,
             hiddenTrigger = true,
-            title = ChatLabels.debriefTitle(race?.let { RaceLabels.shortName(it.name) } ?: debrief.title),
+            title = ChatLabels.debriefTitle(race?.let { RaceLabels.shortName(it.name) } ?: debrief.title, debrief.date),
         )
         container.db.debriefs().upsert(debrief.copy(status = DebriefStatus.COACH, conversationId = conversationId))
         return conversationId

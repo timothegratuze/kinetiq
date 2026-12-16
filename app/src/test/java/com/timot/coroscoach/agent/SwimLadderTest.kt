@@ -74,6 +74,17 @@ class SwimLadderTest {
     }
 
     @Test
+    fun `semaine de recup - meme etape que la semaine d'avant`() {
+        val held = listOf(done("2026-11-23", 60.0), done("2026-11-26", 60.0)) // S1 tenue : S2
+        val line = SwimLadder.briefLine(held, d("2026-11-30"), perWeek = 2, recovery = true)!!
+        assertTrue(line, "2 séances cette semaine avec le modèle « Natation S1 »" in line)
+        assertTrue(line, line.endsWith("semaine de récup : nage facile, l'étape suivante attendra la semaine d'après."))
+        // Étape redescendue faute de natation : la récup ne la remonte pas.
+        val idle = held + listOf(done("2026-11-30", 60.0), done("2026-12-03", 60.0))
+        assertTrue("« Natation S2 »" in SwimLadder.briefLine(idle, d("2026-12-21"), perWeek = 2, recovery = true)!!)
+    }
+
+    @Test
     fun `ligne du brief`() {
         assertNull(SwimLadder.briefLine(emptyList(), d("2026-11-30")))
         assertNull(SwimLadder.briefLine(listOf(done("2026-09-01", 60.0)), d("2026-11-30")))
