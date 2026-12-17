@@ -49,6 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timot.coroscoach.AppContainer
 import com.timot.coroscoach.agent.DashboardStats
 import com.timot.coroscoach.agent.DashboardText
+import com.timot.coroscoach.agent.FitnessHistory
 import com.timot.coroscoach.agent.GoalSuggestion
 import com.timot.coroscoach.agent.IntensityMix
 import com.timot.coroscoach.agent.PredictionCheck
@@ -89,6 +90,7 @@ private object DashboardSyncMemo {
 }
 
 private val DAY = DateTimeFormatter.ofPattern("dd/MM")
+private val YEAR_DAY = DateTimeFormatter.ofPattern("dd/MM/yy")
 
 /** Tableau de bord sans LLM : historique COROS accumulé localement (VFC, sommeil, FC repos, charge, volume). */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,6 +119,10 @@ fun DashboardScreen(
     val predictions by remember(today.minusWeeks(9).toString()) { container.db.predictions().observeSince(today.minusWeeks(9).toString()) }.collectAsStateWithLifecycle(emptyList())
     val races by remember { container.db.races().observeAll() }.collectAsStateWithLifecycle(emptyList())
     val allPredictions by remember { container.db.predictions().observeAll() }.collectAsStateWithLifecycle(emptyList())
+    // Charge sur un an, pour la seule carte « Forme sur un an ».
+    val yearMetrics by remember(today.minusDays(FitnessHistory.DAYS + 7).toString()) {
+        container.db.metrics().observeSince(today.minusDays(FitnessHistory.DAYS + 7).toString())
+    }.collectAsStateWithLifecycle(emptyList())
     val forms by remember(today.minusWeeks(RunningForm.HISTORY_WEEKS).toString()) {
         container.db.runningForm().observeSince(today.minusWeeks(RunningForm.HISTORY_WEEKS).toString())
     }.collectAsStateWithLifecycle(emptyList())
@@ -179,7 +185,7 @@ fun DashboardScreen(
                 actions = {
                     AskCoachPill {
                         val focus = when (tab) {
-                            DashboardTab.FORME -> ScreenContext.form(weeks, predictions, races, today, Limiter.assess(races, activities, details, predictions, today)?.takeIf { it.informative }?.let(Limiter::describe))
+                            DashboardTab.FORME -> ScreenContext.form(weeks, predictions, races, today, Limiter.assess(races, activities, details, predictions, today)?.takeIf { it.informative }?.let(Limiter::describe), FitnessHistory.describe(allPredictions, yearMetrics, today))
                             DashboardTab.CHARGE -> ScreenContext.load(
                                 weeks, metrics, activities, debriefs, today,
                                 IntensityMix.describe(IntensityMix.period(activities, details, predictions, windowStart, today.toString())),
@@ -257,6 +263,7 @@ fun DashboardScreen(
                     onReplaceGoal = { race, g -> scope.launch { container.db.races().update(race.copy(goal = g)) } },
                 )
                 LimiterCard(activities, details, predictions, races, today, colors)
+                FitnessYearCard(allPredictions, yearMetrics, today, colors)
                 }
                 DashboardTab.CHARGE -> {
                 run {
@@ -690,6 +697,41 @@ private fun EfficiencyCard(
 }
 
 
+
+/** VO2max, allure seuil ou condition sur un an, une valeur par semaine ([FitnessHistory]), quelle que soit la période choisie. */
+@Composable
+private fun FitnessYearCard(
+    predictions: List<com.timot.coroscoach.data.db.RacePredictionEntity>,
+    metrics: List<com.timot.coroscoach.data.db.DailyMetricEntity>,
+    today: LocalDate,
+    colors: com.timot.coroscoach.ui.charts.ChartColors,
+) {
+    val series = remember(predictions, metrics, today) {
+        FitnessHistory.Measure.entries.associateWith { FitnessHistory.weekly(FitnessHistory.values(it, predictions, metrics), today) }
+            .filterValues { weeks -> weeks.count { it.value != null } >= FitnessHistory.MIN_WEEKS }
+    }
+    if (series.isEmpty()) return
+    var chosen by rememberSaveable { mutableStateOf(FitnessHistory.Measure.VO2MAX) }
+    val measure = chosen.takeIf { it in series } ?: series.keys.first()
+    val weeks = series.getValue(measure)
+    ChartCard(
+        title = "Forme sur un an",
+        subtitle = FitnessHistory.verdict(measure, weeks),
+        colors = colors,
+        info = DashboardText.INFO_YEAR,
+        table = listOf("Semaine du", measure.label) to weeks.reversed().mapNotNull { w -> w.value?.let { listOf(w.start.format(YEAR_DAY), measure.format(it)) } },
+    ) {
+        if (series.size > 1) ChoiceChips(series.keys.map { it to it.label }, measure, { chosen = it })
+        LineChart(
+            xLabels = weeks.map { it.start.format(YEAR_DAY) },
+            series = listOf(LineSeries(measure.label, if (measure == FitnessHistory.Measure.LOAD) KColors.Fair else KColors.Endurance, weeks.map { it.value }) { measure.format(it) }),
+            colors = colors,
+            tickFormat = if (measure == FitnessHistory.Measure.THRESHOLD) ({ v -> measure.format(v) }) else null,
+            minSpan = if (measure == FitnessHistory.Measure.VO2MAX) 4f else 20f,
+            lastNote = "dernière semaine",
+        )
+    }
+}
 
 /** Volume hebdomadaire d'un sport, en km, en heures ou en tonnage (choix propre à la carte). */
 @Composable

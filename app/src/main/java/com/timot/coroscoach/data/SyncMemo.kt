@@ -13,6 +13,9 @@ open class SyncMemo(private val read: (String) -> Long, private val write: (Stri
         WEEK_METRICS("week_metrics", 4 * HOUR),
         ACTIVITIES("activities", 2 * HOUR),
         FITNESS("fitness", 12 * HOUR),
+
+        /** Historique de forme sur un an : bouche les jours où l'app n'a rien lu. */
+        FITNESS_HISTORY("fitness_history", 7 * 24 * HOUR),
     }
 
     fun fresh(kind: Kind): Boolean = clock() - read(kind.key) < kind.maxAgeMs

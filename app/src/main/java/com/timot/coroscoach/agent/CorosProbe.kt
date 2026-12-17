@@ -173,10 +173,9 @@ object CorosProbe {
                     .onFailure { appendLine("Échec : ${it.message}") }
             }
         }
-        // Prédictions à une date passée : si COROS les fournit, l'historique de la trajectoire peut être reconstitué.
+        // Historique de forme, avec les arguments que l'app envoie ([FitnessHistory]).
         tools[SnapshotSection.FITNESS.tool]?.let { tool ->
-            val past = ArgFiller.fill(tool.inputSchema.properties, tool.inputSchema.required, DateWindow(-30, -28), today)
-            call(tool.name, kotlinx.serialization.json.JsonObject(past + ("section" to JsonPrimitive("overview"))))
+            call(tool.name, ContextSnapshot.historyArguments(today.minusDays(FitnessHistory.DAYS), today.minusDays(1)))
         }
         // Sections lues par l'app dans un outil partagé, avec les arguments qu'elle envoie.
         listOf(SnapshotSection.RECOVERY, SnapshotSection.LOAD, SnapshotSection.FITNESS, SnapshotSection.RESTING_HR).forEach { section ->

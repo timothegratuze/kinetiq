@@ -161,6 +161,12 @@ object DashboardText {
         }
     }
 
+    val INFO_YEAR = """
+        À quoi ça sert : voir tes cycles de forme sur un an, au-delà des dernières semaines.
+        Comment lire : un point par semaine, la dernière valeur donnée par COROS. VO2max et allure seuil sont estimées par la montre à partir de tes courses ; sur l'allure seuil, plus la courbe descend, plus tu es rapide. La condition est ta charge moyenne sur 6 semaines. Un trou dans la courbe : COROS n'a rien donné cette semaine-là.
+        Quoi viser : compare des périodes entières, pas deux semaines voisines. Une baisse de la condition après une course ou une coupure est normale.
+    """.trimIndent()
+
     val INFO_EFFICIENCY = """
         À quoi ça sert : suivre ta forme aérobie sans test, avec la vitesse que tu tiens pour chaque battement de cœur sur tes footings stables.
         Comment lire : la vitesse est corrigée du dénivelé et l'échauffement (2 premiers km) est exclu. Plus la valeur monte, plus tu cours vite pour la même FC. Fractionnés, séances clés et sorties longues (titre SL ou 1 h 30 et plus) n'y figurent pas : la dérive cardiaque d'une longue sortie fausserait la comparaison.

@@ -48,7 +48,7 @@ class DashboardSync(
      */
     suspend fun sync(weeks: Int, today: LocalDate = LocalDate.now(), force: Boolean = false, onProgress: (Int, Int) -> Unit = { _, _ -> }) {
         val windows = (weeks + 1) / 2
-        val total = weeks + windows + (if (strength != null) 1 else 0) + (if (swim != null) 1 else 0) + (if (details != null) 3 else 0) + 1
+        val total = weeks + windows + (if (strength != null) 1 else 0) + (if (swim != null) 1 else 0) + (if (details != null) 3 else 0) + 2
         val done = AtomicInteger()
         fun step() = onProgress(done.incrementAndGet(), total)
         val failures = ConcurrentLinkedQueue<Throwable>()
@@ -110,6 +110,9 @@ class DashboardSync(
             }.onFailure { failures += it }
         }
         step()
+        // Un complément : en échec, le Suivi reste à jour (l'erreur est au journal, nouvel essai à la prochaine synchro).
+        runCatchingCancellable { syncHistory(today) }
+        step()
         failures.firstOrNull()?.let { throw CorosUnavailableException(it.message ?: it.javaClass.simpleName) }
     }
 
@@ -162,6 +165,24 @@ class DashboardSync(
             }
             sections[SnapshotSection.FITNESS]?.let { FitnessParser.parse(it, today) }?.let { db.predictions().upsert(listOf(it)) }
         }
+    }
+
+    /**
+     * Forme et charge d'un an ([FitnessHistory]), un appel par semaine au plus : remplit les jours d'avant l'app et ceux où
+     * elle n'a rien lu, sans toucher aux valeurs déjà en base. Le jour même vient de la lecture courante, prédictions comprises.
+     */
+    internal suspend fun syncHistory(today: LocalDate) {
+        if (memo.fresh(SyncMemo.Kind.FITNESS_HISTORY)) return
+        val from = today.minusDays(FitnessHistory.DAYS)
+        val days = FitnessHistory.parse(snapshot.fitnessHistory(from, today.minusDays(1)) ?: return).filter { it.date.isBefore(today) }
+        db.withTransaction {
+            val fitness = db.predictions().since(from.toString()).associateBy { it.date }
+            val load = db.metrics().between(from.toString(), today.toString()).associateBy { it.date }
+            db.predictions().upsert(days.mapNotNull { d -> d.fitness?.let { FitnessHistory.fill(fitness[it.date], it) } })
+            days.forEach { d -> d.load?.let { FitnessHistory.fill(load[it.date], it) }?.let { db.metrics().upsert(it) } }
+        }
+        // Réponse illisible : relue à la prochaine synchro, pas dans une semaine.
+        if (days.isNotEmpty()) memo.mark(SyncMemo.Kind.FITNESS_HISTORY)
     }
 
     /** Activités lues dans COROS, renommées d'après leur étiquette (type de séance déclaré au coach). */
