@@ -35,6 +35,9 @@ class FakeCoros {
         /** Réponse 200 : résultat d'outil MCP ou corps JSON du point d'accès OAuth. */
         data class Text(val text: String, val isError: Boolean = false) : Reply
 
+        /** Erreur JSON-RPC (outil inconnu…). */
+        data class RpcError(val code: Int, val message: String) : Reply
+
         /** Réponse HTTP brute (401, 400, 429…). */
         data class Status(val code: Int, val body: String = "") : Reply
 
@@ -43,7 +46,9 @@ class FakeCoros {
     }
 
     val log = CopyOnWriteArrayList<String>()
-    var tools: List<String> = SnapshotSection.entries.map { it.tool }
+    /** Arguments de chaque appel d'outil, dans l'ordre. */
+    val calls = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+    var tools: List<String> = SnapshotSection.entries.map { it.tool }.distinct()
     var onTool: suspend (name: String, bearer: String?) -> Reply = { _, _ -> Reply.Text("{}") }
     /** Texte de la réponse du coach ; peut ne jamais revenir (IA qui ne répond pas, tâche arrêtée pendant le tour). */
     var onLlm: suspend () -> String = { "Allège la séance du jour." }
@@ -88,7 +93,7 @@ class FakeCoros {
                 putJsonObject("capabilities") { putJsonObject("tools") {} }
                 putJsonObject("serverInfo") { put("name", "fake-coros"); put("version", "1") }
             }
-            "tools/list" -> rpc(id) {
+            "tools/list" -> log.add("tools/list").let { rpc(id) {
                 putJsonArray("tools") {
                     tools.forEach { name ->
                         addJsonObject {
@@ -97,12 +102,16 @@ class FakeCoros {
                         }
                     }
                 }
-            }
+            } }
             "tools/call" -> {
                 val name = params!!["name"]!!.jsonPrimitive.content
                 log += "tools/call:$name"
+                calls += name to (params["arguments"] as? JsonObject ?: JsonObject(emptyMap()))
                 val bearer = request.headers[HttpHeaders.Authorization]?.removePrefix("Bearer ")
-                reply(onTool(name, bearer)) { text, isError ->
+                val answer = onTool(name, bearer)
+                if (answer is Reply.RpcError) {
+                    json(buildJsonObject { put("jsonrpc", "2.0"); put("id", id); putJsonObject("error") { put("code", answer.code); put("message", answer.message) } }.toString())
+                } else reply(answer) { text, isError ->
                     rpc(id) {
                         putJsonArray("content") { addJsonObject { put("type", "text"); put("text", text) } }
                         put("isError", isError)
@@ -120,6 +129,7 @@ class FakeCoros {
         is Reply.Text -> ok(reply.text, reply.isError)
         is Reply.Status -> respond(reply.body, HttpStatusCode.fromValue(reply.code), JSON_HEADERS)
         is Reply.Fail -> throw reply.error
+        is Reply.RpcError -> error("erreur JSON-RPC hors appel d'outil")
     }
 
     private fun MockRequestHandleScope.rpc(id: JsonElement, session: Boolean = false, result: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): HttpResponseData {

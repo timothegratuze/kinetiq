@@ -200,6 +200,37 @@ class ActivityDetailTest {
         assertEquals("00:24", m.sleepStart)
     }
 
+    /** Format de COROS depuis le 17/12/2026 : stress et FC de repos dans la santé du jour. */
+    @Test
+    fun `sante du jour - stress et FC de repos, format du 17-12-2026`() {
+        val text = """
+            Daily Health Data — Last 7 days | Resting HR (current): 47 bpm | HRV Baseline: 60 ms
+            Note: sleep entries are dated by their wake-up day.
+
+            --- 20261217 ---
+            Steps: 120 | Calories: 20 kcal | Exercise: 0 min
+            Average Stress: 18
+            Relaxed: No data
+            Heart Rate: Avg 48 bpm | Min 37 bpm | Max 64 bpm
+            Test RHR: 46 bpm
+            Sleep Summary:
+              Total: 7h 40min | Deep: 1h 10min
+              Sleep HR: Avg 45 bpm | Min 37 bpm | Max 66 bpm
+
+            --- 20261216 ---
+            Steps: 9,300 | Calories: 800 kcal | Exercise: 40 min | Floors: 3
+            Average Stress: 31
+            Heart Rate: Avg 60 bpm | Min 37 bpm | Max 150 bpm
+        """.trimIndent()
+        val health = MetricsParser.parse(mapOf(SnapshotSection.DAILY_HEALTH to text))
+        val today = health.getValue("2026-12-17")
+        assertEquals(listOf(120, 18, 46, 45, 37), listOf(today.steps, today.stressAvg, today.restingHr, today.sleepHrAvg, today.sleepHrMin))
+        assertEquals(31, health.getValue("2026-12-16").stressAvg)
+        // Jour sans mesure : rien, ni la valeur « current » de l'en-tête, ni la FC moyenne.
+        assertEquals(null, health.getValue("2026-12-16").restingHr)
+        assertEquals(mapOf("2026-12-17" to 46), MetricsParser.parse(mapOf(SnapshotSection.RESTING_HR to text)).mapValues { it.value.restingHr })
+    }
+
     @Test
     fun `cafeine comparee a l'heure de coucher`() {
         val tea16 = WellnessEntity(date = "2026-10-15", habitsLogged = true, caffeineSources = "the", caffeineLastHour = 16)

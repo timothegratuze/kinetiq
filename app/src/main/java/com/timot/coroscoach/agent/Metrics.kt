@@ -55,15 +55,16 @@ object MetricsParser {
             }
         }
 
-        // Santé du jour : « --- 20261015 --- » puis pas, stress moyen et FC pendant le sommeil (date du réveil).
+        // Santé du jour : « --- 20261015 --- » puis pas, stress moyen, FC de repos et FC pendant le sommeil (date du
+        // réveil). Stress : « Stress: Avg 30 » jusqu'au 16/12/2026, « Average Stress: 30 » depuis.
         sections[SnapshotSection.DAILY_HEALTH]?.let { text ->
-            blocks(text, Regex("""---\s*(\d{8})\s*---""")).forEach { (compact, block) ->
-                val date = "${compact.substring(0, 4)}-${compact.substring(4, 6)}-${compact.substring(6, 8)}"
+            healthDays(text).forEach { (date, block) ->
                 val sleepHr = Regex("""Sleep HR:\s*Avg\s*(\d+)\s*bpm\s*\|\s*Min\s*(\d+)""").find(block)
                 update(date) {
                     it.copy(
                         steps = Regex("""Steps:\s*([\d,]+)""").find(block)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull(),
-                        stressAvg = Regex("""Stress:\s*Avg\s*(\d+)""").int(block),
+                        stressAvg = Regex("""Stress:\s*(?:Avg\s*)?(\d+)""").int(block),
+                        restingHr = restingHr(block),
                         sleepHrAvg = sleepHr?.groupValues?.get(1)?.toInt(),
                         sleepHrMin = sleepHr?.groupValues?.get(2)?.toInt(),
                     )
@@ -75,6 +76,8 @@ object MetricsParser {
             Regex("""$DATE:\s*(\d+)\s*bpm""").findAll(text).forEach { m ->
                 update(m.groupValues[1]) { it.copy(restingHr = m.groupValues[2].toInt()) }
             }
+            // Depuis le 17/12/2026, la FC de repos est dans la santé du jour : mêmes valeurs, vérifiées sur 6 jours.
+            healthDays(text).forEach { (date, block) -> restingHr(block)?.let { hr -> update(date) { it.copy(restingHr = hr) } } }
         }
 
         sections[SnapshotSection.LOAD]?.let { text ->
@@ -91,6 +94,15 @@ object MetricsParser {
         }
         return byDate
     }
+
+    /** Blocs « --- 20261015 --- » de `queryDailyHealthData`, par date ISO. */
+    private fun healthDays(text: String): List<Pair<String, String>> =
+        blocks(text, Regex("""---\s*(\d{8})\s*---""")).map { (day, block) ->
+            "${day.substring(0, 4)}-${day.substring(4, 6)}-${day.substring(6, 8)}" to block
+        }
+
+    /** FC de repos mesurée ce jour-là (« Test RHR: 46 bpm »). */
+    private fun restingHr(block: String): Int? = Regex("""Test RHR:\s*(\d+)""").int(block)
 
     /** Fusionne de nouvelles valeurs dans l'existant sans effacer un champ connu par un champ absent. */
     fun merge(old: DailyMetricEntity?, new: DailyMetricEntity): DailyMetricEntity {

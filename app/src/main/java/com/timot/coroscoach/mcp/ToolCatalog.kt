@@ -21,7 +21,8 @@ object ToolCatalog {
 
     /**
      * Quota FIT limité (50 / 24 h), données hors sujet, analyse COROS générique (le coach fait mieux) et liste
-     * d'appareils vide : jamais exposés, autant de jetons en moins à chaque appel.
+     * d'appareils vide : jamais exposés, autant de jetons en moins à chaque appel. Avis envoyés à COROS et import de
+     * fichiers d'activité : à l'athlète de le faire, pas au coach.
      */
     private val HIDDEN_TOOLS = setOf(
         "downloadActivityFitFiles",
@@ -29,6 +30,8 @@ object ToolCatalog {
         "queryMenstruationCycles",
         "analyzeActivityDetail",
         "queryDevices",
+        "submitFeedback",
+        "uploadActivityFile",
     )
 
     private val WRITE_PREFIXES = listOf("create", "update", "schedule", "delete", "remove", "quit", "set", "save", "add")

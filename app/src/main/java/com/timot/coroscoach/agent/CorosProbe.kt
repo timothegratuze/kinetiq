@@ -26,15 +26,15 @@ import kotlin.math.roundToInt
  */
 object CorosProbe {
     /** Outils liés à une activité (identifiant et sport remplis d'après la séance). */
-    private val ACTIVITY_TOOLS = listOf("getActivityDetail", "queryActivityLapData", "analyzeActivityDetail")
+    private val ACTIVITY_TOOLS = listOf("queryActivitySummary", "queryActivityDetail", "queryActivityLapData")
 
     /** Outils de santé, sur les 7 derniers jours. */
-    private val HEALTH_TOOLS = listOf("queryDailyHealthData", "queryStressLevel", "queryAvgHeartRate", "queryRecoveryStatus", "queryUserInfo", "queryDevices")
+    private val HEALTH_TOOLS = listOf("queryDailyHealthData", "queryUserInfo", "queryDevices")
 
     private const val MAX_CHARS = 30_000
 
     /** Détail et tours d'une séance de piscine, gardés en entier (une séance de 40 à 60 longueurs). */
-    private val SWIM_TOOLS = listOf("getActivityDetail", "queryActivityLapData")
+    private val SWIM_TOOLS = listOf("queryActivitySummary", "queryActivityLapData")
     private const val SWIM_MAX_CHARS = 120_000
 
     private val pretty = Json { prettyPrint = true }
@@ -174,15 +174,15 @@ object CorosProbe {
             }
         }
         // Prédictions à une date passée : si COROS les fournit, l'historique de la trajectoire peut être reconstitué.
-        tools["queryFitnessAssessmentOverview"]?.let { tool ->
+        tools[SnapshotSection.FITNESS.tool]?.let { tool ->
+            val past = ArgFiller.fill(tool.inputSchema.properties, tool.inputSchema.required, DateWindow(-30, -28), today)
+            call(tool.name, kotlinx.serialization.json.JsonObject(past + ("section" to JsonPrimitive("overview"))))
+        }
+        // Sections lues par l'app dans un outil partagé, avec les arguments qu'elle envoie.
+        listOf(SnapshotSection.RECOVERY, SnapshotSection.LOAD, SnapshotSection.FITNESS, SnapshotSection.RESTING_HR).forEach { section ->
             appendLine()
-            appendLine("## queryFitnessAssessmentOverview (il y a 30 jours)")
-            appendLine("Schéma d'entrée : ${tool.inputSchema.properties}")
-            val args = ArgFiller.fill(tool.inputSchema.properties, tool.inputSchema.required, DateWindow(-30, -30), today)
-            appendLine("Arguments envoyés : $args")
-            runCatchingCancellable { mcp.callTool(tool.name, args) }
-                .onSuccess { appendLine(it.text.take(MAX_CHARS)) }
-                .onFailure { appendLine("Échec : ${it.message}") }
+            append("# Section ${section.label}")
+            call(section.tool, tools[section.tool]?.let { section.arguments(it, section.window, today) } ?: kotlinx.serialization.json.JsonObject(emptyMap()))
         }
         // Calendrier des 6 derniers jours : le prévu face à réalisé du bilan hebdo suppose que COROS le renvoie.
         tools[SnapshotSection.SCHEDULE.tool]?.let { tool ->

@@ -8,7 +8,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Lit `queryFitnessAssessmentOverview` (format constaté le 14/10/2026) :
+ * Lit `queryEvoLab`, section « overview » (`queryFitnessAssessmentOverview` avant le 17/12/2026 ; format constaté le 14/10/2026) :
  * ```
  * VO2max: 55
  * Running Level: 86
@@ -40,7 +40,7 @@ object FitnessParser {
             tenKSec = time(text, "10 km"),
             halfSec = time(text, "Half Marathon"),
             marathonSec = time(text, "Marathon"), // ancré en début de ligne : « Half Marathon » ne correspond pas
-            vo2max = Regex("""VO2max:\s*(\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull(),
+            vo2max = Regex("""VO[2₂]\s?max:\s*(\d+)""", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toIntOrNull(),
             runningLevel = Regex("""Running Level:\s*(\d+)""").find(text)?.groupValues?.get(1)?.toIntOrNull(),
             thresholdPace = Regex("""Threshold Pace:\s*([\d:]+)\s*/km""").find(text)?.groupValues?.get(1),
         )

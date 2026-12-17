@@ -287,7 +287,7 @@ object Prompts {
                 AgentMode.DEBRIEF ->
                     """
                     Débrief d'une séance réalisée (course ou vélo). Ta réponse DOIT commencer par une ligne de résumé de moins de 90 caractères (notification), puis 6 à 10 lignes avec les chiffres clés (débrief d'une course : suis la consigne détaillée du message, plus longue) :
-                    1. Le message te donne déjà la fiche COROS, l'analyse des tours par l'app et le nom de la séance prévue : pars-en. N'appelle queryActivityLapData (avec le labelId fourni) que s'il te faut le détail fraction par fraction, et getActivityDetail que si la fiche manque.
+                    1. Le message te donne déjà la fiche COROS, l'analyse des tours par l'app et le nom de la séance prévue : pars-en. N'appelle queryActivityLapData (avec le labelId fourni) que s'il te faut le détail fraction par fraction, et queryActivitySummary que si la fiche manque.
                     2. Compare au prévu : contenu de la séance planifiée ce jour-là (queryScheduledWorkoutDetails, après queryTrainingSchedule si l'identifiant manque) — allure et FC cibles de chaque bloc vs réalisé, fraction par fraction pour le fractionné.
                     3. Dérive cardiaque : FC des dernières fractions vs premières à allure comparable ; découplage allure/FC sur l'endurance.
                     4. Croise avec le RPE déclaré : un RPE plus élevé qu'attendu pour la séance signale de la fatigue.
@@ -297,7 +297,7 @@ object Prompts {
                 AgentMode.RACE -> if (!deepPhase) {
                     """
                     Briefing d'avant-course, rédigé par le modèle approfondi (lent et coûteux) : ne le rédige pas toi-même.
-                    1. Rassemble les données utiles : prédictions COROS et séances des jours restants sont dans l'instantané COROS du contexte (« Forme / aptitudes », « Calendrier ») ; n'appelle queryFitnessAssessmentOverview ou queryTrainingSchedule que s'ils manquent. Puis météo du lieu et de l'heure de départ (get_weather_forecast), hydratation si la course dure plus de 60-75 min (estimate_hydration).
+                    1. Rassemble les données utiles : prédictions COROS et séances des jours restants sont dans l'instantané COROS du contexte (« Forme / aptitudes », « Calendrier ») ; n'appelle queryEvoLab (section « overview ») ou queryTrainingSchedule que s'ils manquent. Puis météo du lieu et de l'heure de départ (get_weather_forecast), hydratation si la course dure plus de 60-75 min (estimate_hydration).
                     2. Appelle ensuite `$CONSULT_DEEP` une seule fois, avec un brief : course, objectif et priorité, plan d'allure calculé par l'app s'il figure dans la demande (recopié tel quel), forme récente, données clés réunies, leçons des courses passées qui s'appliquent.
                     3. Une fois le briefing rédigé (il figure dans la discussion), réponds toi-même aux questions de suivi et aux remerciements ; ne rappelle `$CONSULT_DEEP` que si l'athlète demande un nouveau briefing complet.
                     """.trimIndent()
@@ -305,7 +305,7 @@ object Prompts {
                     """
                     Tu es le modèle approfondi consulté pour ce briefing : le brief et les données réunies sont dans le dernier message. N'appelle un outil de lecture que si une donnée indispensable manque.
                     Briefing d'avant-course (J-2 en général). Ta réponse DOIT commencer par une ligne de résumé de moins de 90 caractères (notification), puis, de façon structurée et concise :
-                    1. Objectif réaliste : croise les prédictions COROS (queryFitnessAssessmentOverview), la forme récente (charge, VFC, sommeil, RPE, journal) et l'objectif/priorité déclarés. Donne un temps cible et une fourchette. Si l'objectif déclaré dépasse ce que les données soutiennent, dis-le clairement et donne le risque d'un départ à cette allure (fin de course subie, temps final moins bon) ; propose au besoin une stratégie à deux étages (départ à l'allure réaliste, accélération si les sensations le permettent).
+                    1. Objectif réaliste : croise les prédictions COROS (« Forme / aptitudes » de l'instantané, sinon queryEvoLab, section « overview »), la forme récente (charge, VFC, sommeil, RPE, journal) et l'objectif/priorité déclarés. Donne un temps cible et une fourchette. Si l'objectif déclaré dépasse ce que les données soutiennent, dis-le clairement et donne le risque d'un départ à cette allure (fin de course subie, temps final moins bon) ; propose au besoin une stratégie à deux étages (départ à l'allure réaliste, accélération si les sensations le permettent).
                     2. Plan d'allure par segment (km ou portions) avec repères de FC ; stratégie de départ, gestion des côtes, du vent ou de la chaleur. Si l'app a calculé un plan d'allure (allure, passages, écart de la montre), pars de ses chiffres sans les recalculer et adapte-les à l'objectif réaliste retenu, au parcours et à la météo.
                     3. Échauffement : durée, contenu, timing avant le départ.
                     4. Les jours restants : vérifie les séances prévues (queryTrainingSchedule) et propose un ajustement si l'affûtage n'est pas adapté (section « Affûtage » si elle est jointe ; outils d'écriture, soumis à validation).

@@ -51,6 +51,7 @@ class CorosMcpClient(
     engine: HttpClientEngine? = null,
     /** Pause avant le nouvel essai d'une lecture en échec, selon l'erreur. */
     private val retryDelayMs: (Throwable) -> Long = { defaultRetryDelayMs(it) },
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val http = HttpClient(engine ?: transportEngine()) {
         install(SSE)
@@ -77,12 +78,26 @@ class CorosMcpClient(
         },
         close = { it.close() },
     )
+    private data class ToolList(val at: Long, val tools: List<Tool>)
+
     /** Lu et écrit par plusieurs coroutines : une liste périmée au pire, jamais une lecture incohérente. */
     @Volatile
-    private var toolsCache: List<Tool>? = null
+    private var toolsCache: ToolList? = null
 
+    /** Outils dont l'absence est déjà au journal (une fois par lancement de l'app). */
+    private val missing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** COROS n'annonce plus un outil dont l'app se sert : au journal, sinon la donnée disparaît sans explication. */
+    suspend fun noteMissing(name: String) {
+        if (missing.add(name)) log?.note(LOG_TASK, "absent", "COROS n'a plus l'outil $name : donnée non lue")
+    }
+
+    /**
+     * Outils annoncés par COROS, gardés [TOOLS_TTL_MS] : COROS peut en renommer pendant que l'app tourne (17/12/2026,
+     * 7 outils retirés dans la nuit, 4 lectures du check-in refusées).
+     */
     suspend fun listTools(refresh: Boolean = false): List<Tool> {
-        if (!refresh) toolsCache?.let { return it }
+        if (!refresh) toolsCache?.takeIf { clock() - it.at < TOOLS_TTL_MS }?.let { return it.tools }
         val tools = withSession(retry = true) { c ->
             val all = mutableListOf<Tool>()
             var cursor: String? = null
@@ -93,7 +108,7 @@ class CorosMcpClient(
             } while (cursor != null)
             all
         }
-        toolsCache = tools
+        toolsCache = ToolList(clock(), tools)
         return tools
     }
 
@@ -105,7 +120,13 @@ class CorosMcpClient(
     suspend fun callTool(name: String, arguments: JsonObject, idempotent: Boolean = true): ToolOutcome {
         val request = CallToolRequest(CallToolRequestParams(name = name, arguments = arguments))
         val result = if (idempotent) {
-            withSession(retry = true) { c -> c.callTool(request) }
+            try {
+                withSession(retry = true) { c -> c.callTool(request) }
+            } catch (e: McpException) {
+                // Outil renommé depuis la dernière lecture de la liste : relue au prochain appel.
+                if (e.message?.contains("Unknown tool", ignoreCase = true) == true) toolsCache = null
+                throw e
+            }
         } else {
             var sent = false
             try {
@@ -176,6 +197,7 @@ class CorosMcpClient(
 
     internal companion object {
         const val OFFLINE_WAIT_MS = 60_000L
+        const val TOOLS_TTL_MS = 60 * 60_000L
         private const val LOG_TASK = "COROS (MCP)"
 
         /**
