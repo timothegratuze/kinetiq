@@ -136,7 +136,7 @@ fun ZoneUpdateCard(container: AppContainer, modifier: Modifier = Modifier, visib
     val settings by container.settings.flow.collectAsStateWithLifecycle(null)
     val s = settings
     val read = predictions
-    val latest = read?.lastOrNull { it.thresholdPace != null || it.vo2max != null }
+    val latest = read?.let(ZoneUpdate::latest)
     val proposal = if (s == null || latest == null) null else {
         val date = runCatching { LocalDate.parse(latest.date).format(FULL) }.getOrDefault(latest.date)
         ZoneUpdate.detect(latest, profile?.zones.orEmpty(), s.zonesDismissed, date)

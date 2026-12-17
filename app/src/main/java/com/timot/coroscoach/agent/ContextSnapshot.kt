@@ -183,7 +183,6 @@ class ContextSnapshot(
     /** Heure de lecture du calendrier à venir affiché (« COROS lu il y a… ») ; null s'il n'a pas encore été lu. */
     fun planReadAt(): Long? = plans[0]?.at
 
-    /** Interroge une seule section (texte nettoyé, non tronqué) ; null si l'outil est absent ou en erreur. */
     /**
      * Interroge une seule section (texte nettoyé, non tronqué) ; null si COROS n'a pas cet outil. Erreur de COROS :
      * [CorosUnavailableException], jamais confondue avec une réponse vide (« rien de nouveau »).
@@ -195,6 +194,14 @@ class ContextSnapshot(
             return null
         }
         val outcome = call(tool, window, section)
+        if (outcome.isError) throw CorosUnavailableException(outcome.text.take(200))
+        return JsonCompactor.compact(outcome.text, Int.MAX_VALUE)
+    }
+
+    /** Forme et charge jour par jour du [from] au [to] inclus ([FitnessHistory]) ; null si COROS n'a pas cet outil. */
+    suspend fun fitnessHistory(from: LocalDate, to: LocalDate): String? {
+        if (mcp.listTools().none { it.name == EVO_LAB }) return null
+        val outcome = mcp.callTool(EVO_LAB, historyArguments(from, to))
         if (outcome.isError) throw CorosUnavailableException(outcome.text.take(200))
         return JsonCompactor.compact(outcome.text, Int.MAX_VALUE)
     }
@@ -222,6 +229,12 @@ class ContextSnapshot(
 
         /** Section que COROS n'a pas pu fournir (panne, délai, erreur), suivie de sa cause entre parenthèses. */
         const val UNAVAILABLE = "indisponible"
+
+        /** Arguments de `queryEvoLab` pour l'historique de forme. */
+        fun historyArguments(from: LocalDate, to: LocalDate): JsonObject = JsonObject(
+            mapOf("section" to "overview", "startDate" to from, "endDate" to to)
+                .mapValues { (_, v) -> JsonPrimitive(if (v is LocalDate) v.format(DateTimeFormatter.BASIC_ISO_DATE) else "$v") },
+        )
 
         fun isUnavailable(body: String) = body.startsWith(UNAVAILABLE)
 

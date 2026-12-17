@@ -38,6 +38,19 @@ object ZoneUpdate {
         return Values(threshold?.let(FitnessParser::seconds), vo2)
     }
 
+    /**
+     * Derniers repères connus, chacun le sien : un jour de l'historique COROS peut n'avoir que la VO2max ou que le seuil, et
+     * ne doit pas passer pour de nouvelles valeurs. Daté du plus récent des deux.
+     */
+    fun latest(predictions: List<RacePredictionEntity>): RacePredictionEntity? {
+        val sorted = predictions.sortedBy { it.date }
+        val last = sorted.lastOrNull { it.thresholdPace != null || it.vo2max != null } ?: return null
+        return last.copy(
+            thresholdPace = sorted.lastOrNull { it.thresholdPace != null }?.thresholdPace,
+            vo2max = sorted.lastOrNull { it.vo2max != null }?.vo2max,
+        )
+    }
+
     fun current(latest: RacePredictionEntity?): Values =
         Values(latest?.thresholdPace?.let(FitnessParser::seconds), latest?.vo2max)
 

@@ -58,7 +58,7 @@ object ScreenContext {
     private fun header(tab: String, weeks: Int) = "Écran Suivi, onglet $tab ($weeks semaines), tel que l'athlète le voit :"
 
     /** [limiter] : carte « Point à travailler » ([Limiter.describe]). */
-    fun form(weeks: Int, predictions: List<RacePredictionEntity>, races: List<RaceEntity>, today: LocalDate, limiter: String? = null): String = buildString {
+    fun form(weeks: Int, predictions: List<RacePredictionEntity>, races: List<RaceEntity>, today: LocalDate, limiter: String? = null, year: String? = null): String = buildString {
         appendLine(header("Forme", weeks))
         val trajectory = Trajectory.compute(predictions, races, today)
         trajectory?.let { appendLine("Trajectoire ${it.race.name} : ${Trajectory.describe(it)}") }
@@ -66,6 +66,7 @@ object ScreenContext {
             Trajectory.trend(predictions, Trajectory.DEFAULT_STANDARD)?.let { appendLine("Sans course A ou B à venir : ${Trajectory.describe(it)}") }
         }
         limiter?.let { appendLine("Point à travailler : $it") }
+        year?.let { appendLine(it) }
     }.trim()
 
     fun runningForm(forms: List<com.timot.coroscoach.data.db.RunningFormEntity>, today: LocalDate): String =
@@ -97,7 +98,9 @@ object ScreenContext {
         appendLine(DashboardText.sleepVerdict(metrics, today))
         appendLine(DashboardText.restingHrVerdict(metrics, today))
         appendLine("7 dernières nuits :")
-        metrics.filter { it.date > today.minusDays(7).toString() && it.date <= today.toString() }.sortedBy { it.date }.forEach { m ->
+        // Un jour repris de l'historique COROS n'a que la charge : rien à dire de sa nuit.
+        metrics.filter { it.date > today.minusDays(7).toString() && it.date <= today.toString() }
+            .filter { it.hrv != null || it.sleepMinutes != null || it.restingHr != null }.sortedBy { it.date }.forEach { m ->
             appendLine(
                 "- ${m.date} : " + listOfNotNull(
                     m.hrv?.let { v -> "VFC $v ms" + if (m.hrvLow != null && m.hrvHigh != null) " (plage ${m.hrvLow}–${m.hrvHigh})" else "" },
