@@ -14,7 +14,10 @@ object ToolScope {
     val LIBRARY_TOOLS = setOf("queryWorkoutLibrary", "queryWorkoutDetails", "createSingleWorkout", "scheduleWorkout", "updateWorkoutDetails")
 
     /** Rarement utiles au coaching courant. */
-    val RARE_TOOLS = setOf("analyzeVideo", "queryDevices", "queryHealthCheckTimeSeries", "queryStressTimeSeries", "queryCustomActivityLapData")
+    val RARE_TOOLS = setOf(
+        "analyzeVideo", "queryDevices", "queryHealthCheckTimeSeries", "queryStressTimeSeries", "queryCustomActivityLapData",
+        "queryHeartRateTimeSeries", "querySleepStages", "queryActivityMarkers", "queryMapMarkers", "queryRoutes", "saveWeight",
+    )
 
     /**
      * Outils locaux (app) selon le mode. Les tours automatiques restent ouverts aux réponses de l'athlète

@@ -101,6 +101,25 @@ class CorosMcpClientTest {
     }
 
     @Test
+    fun `outil renomme pendant que l'app tourne - liste relue apres le refus`() = runBlocking {
+        app.connectCoros()
+        coros.tools = listOf("queryRecoveryStatus")
+        assertEquals(listOf("queryRecoveryStatus"), mcp.listTools().map { it.name })
+        coros.tools = listOf("queryEvoLab")
+        // Liste gardée en mémoire : l'ancien nom est encore appelé, COROS le refuse.
+        assertEquals(listOf("queryRecoveryStatus"), mcp.listTools().map { it.name })
+        coros.onTool = { name, _ -> Reply.RpcError(-32602, "Unknown tool: $name") }
+        try {
+            mcp.callTool("queryRecoveryStatus", args)
+            fail("outil inconnu attendu")
+        } catch (e: Exception) {
+            assertTrue(e.toString(), e.message!!.contains("Unknown tool"))
+        }
+        assertEquals(listOf("queryEvoLab"), mcp.listTools().map { it.name })
+        assertEquals(2, coros.count("tools/list"))
+    }
+
+    @Test
     fun `refus de COROS rendu comme erreur d'outil`() = runBlocking {
         app.connectCoros()
         coros.onTool = { _, _ -> Reply.Text("Service temporarily unavailable", isError = true) }

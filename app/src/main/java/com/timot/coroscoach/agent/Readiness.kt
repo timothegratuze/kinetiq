@@ -75,7 +75,7 @@ object ReadinessParser {
         return night.firstNotNullOfOrNull(ContextSnapshot::causeOf) ?: "COROS ne répond pas"
     }
 
-    /** Récupération en % de la réponse de queryRecoveryStatus (« Recovery: 62% »), null si absente. */
+    /** Récupération en % de la réponse de queryEvoLab, section « recovery » (« Recovery: 62% »), null si absente. */
     fun recovery(text: String): Int? = Regex("""Recovery:\s*(\d+)\s*%""").find(text)?.groupValues?.get(1)?.toInt()
 
     fun parse(sections: Map<SnapshotSection, String>, today: LocalDate = LocalDate.now()): Readiness {

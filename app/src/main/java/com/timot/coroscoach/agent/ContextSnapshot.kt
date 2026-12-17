@@ -12,6 +12,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.LocalDateTime
 import java.time.Clock
 import java.time.LocalDate
@@ -20,7 +22,9 @@ import java.util.Locale
 
 /**
  * Sections de l'instantané COROS. [tool] = nom documenté par COROS ; [fallback] retrouve l'outil
- * si COROS l'a renommé (33 outils documentés, 34 constatés le 14/10/2026, sommeil = querySleepOverview).
+ * si COROS l'a renommé, ou sous son nom d'avant le 17/12/2026 : ce jour-là, COROS a
+ * regroupé récupération, charge et forme dans `queryEvoLab`, et la FC de repos dans `queryDailyHealthData`. Ces outils
+ * servent plusieurs sections : [arguments] dit laquelle lire.
  */
 enum class SnapshotSection(
     val tool: String,
@@ -28,20 +32,39 @@ enum class SnapshotSection(
     val window: DateWindow,
     val maxChars: Int,
     val fallback: (String) -> Boolean,
+    /** Arguments propres à [tool] pour cette section. */
+    private val fixed: Map<String, String> = emptyMap(),
 ) {
-    RECOVERY("queryRecoveryStatus", "Récupération", DateWindow(0, 0), 1200, { it.contains("recovery", true) }),
-    LOAD("queryTrainingLoadAssessment", "Charge d'entraînement", DateWindow(-13, 0), 2000, { it.contains("trainingload", true) }),
-    FITNESS("queryFitnessAssessmentOverview", "Forme / aptitudes", DateWindow(-13, 0), 1200, { it.contains("fitnessassessment", true) }),
-    SLEEP("querySleepData", "Sommeil (7 j)", DateWindow(-6, 0), 3500, { it.contains("sleep", true) && !it.contains("hrv", true) }),
+    /** Valeur du moment : sans dates ni `days`, qui renverraient un historique. */
+    RECOVERY(EVO_LAB, "Récupération", DateWindow(0, 0), 1200, { it.contains("recovery", true) }, mapOf("section" to "recovery")),
+    LOAD(EVO_LAB, "Charge d'entraînement", DateWindow(-13, 0), 2000, { it.contains("trainingload", true) }, mapOf("section" to "trainingLoad")),
+    FITNESS(EVO_LAB, "Forme / aptitudes", DateWindow(-13, 0), 1200, { it.contains("fitnessassessment", true) }, mapOf("section" to "overview")),
+    SLEEP("querySleepOverview", "Sommeil (7 j)", DateWindow(-6, 0), 3500, { it.contains("sleep", true) && !it.contains("hrv", true) && !it.contains("stages", true) }),
     HRV("querySleepHrv", "VFC nocturne (7 j)", DateWindow(-6, 0), 2500, { it.contains("hrv", true) }),
-    RESTING_HR("queryRestingHeartRate", "FC repos (7 j)", DateWindow(-6, 0), 800, { it.contains("restingheart", true) }),
+    RESTING_HR("queryDailyHealthData", "FC repos (7 j)", DateWindow(-6, 0), 800, { it.contains("restingheart", true) }, mapOf("metrics" to "heartRate")),
     ACTIVITIES("querySportRecords", "Activités (14 j)", DateWindow(-13, 0), 7000, { it.contains("sportrecord", true) }),
     SCHEDULE("queryTrainingSchedule", "Calendrier (14 prochains jours)", DateWindow(0, 14), 5000, { it.contains("trainingschedule", true) }),
     /** Pas, stress moyen, phases et FC du sommeil sur 7 jours, en un appel. */
     DAILY_HEALTH("queryDailyHealthData", "Santé du jour (7 j : pas, stress, FC pendant le sommeil)", DateWindow(-6, 0), 2500, { it.contains("dailyhealth", true) }),
     ;
 
+    /** Arguments de l'appel sur [window] : déduits du schéma de [tool], plus ceux qui choisissent la section. */
+    fun arguments(tool: Tool, window: DateWindow, today: LocalDate): JsonObject {
+        val filled = ArgFiller.fill(tool.inputSchema.properties, tool.inputSchema.required, window, today = today)
+        if (tool.name != this.tool || fixed.isEmpty()) return filled
+        val choice = fixed.mapValues { JsonPrimitive(it.value) }
+        return when {
+            tool.name != EVO_LAB -> JsonObject(filled + choice)
+            // La charge ne se lit que par `days`, jusqu'à aujourd'hui ; COROS refuse les dates.
+            this == LOAD -> JsonObject(choice + ("days" to JsonPrimitive((1 - window.startOffset).coerceIn(1, LOAD_MAX_DAYS))))
+            else -> JsonObject(choice)
+        }
+    }
+
     companion object {
+        /** Jours de charge lus au plus (durée vérifiée avec COROS le 17/12/2026) ; les semaines d'avant sont déjà en base. */
+        private const val LOAD_MAX_DAYS = 14
+
         /**
          * Sections retirées du contexte selon le mode, faute d'usage : santé du jour (pas, stress) hors check-in et
          * discussion ; activités brutes au débrief (la séance et les 7 derniers jours détaillés sont déjà joints) ; au bilan
@@ -55,6 +78,9 @@ enum class SnapshotSection(
         }
     }
 }
+
+/** Récupération, charge et forme, selon `section` (depuis le 17/12/2026). */
+private const val EVO_LAB = "queryEvoLab"
 
 /**
  * Instantané des données COROS joint au contexte du dernier message (sections filtrées selon le mode) : évite au LLM
@@ -164,15 +190,18 @@ class ContextSnapshot(
      */
     suspend fun fetch(section: SnapshotSection, window: DateWindow = section.window): String? {
         val tools = mcp.listTools()
-        val tool = tools.firstOrNull { it.name == section.tool } ?: tools.firstOrNull { section.fallback(it.name) } ?: return null
-        val outcome = call(tool, window)
+        val tool = tools.firstOrNull { it.name == section.tool } ?: tools.firstOrNull { section.fallback(it.name) } ?: run {
+            mcp.noteMissing(section.tool)
+            return null
+        }
+        val outcome = call(tool, window, section)
         if (outcome.isError) throw CorosUnavailableException(outcome.text.take(200))
         return JsonCompactor.compact(outcome.text, Int.MAX_VALUE)
     }
 
     /** Appel d'un outil COROS sur une période ([window] en jours depuis aujourd'hui), arguments déduits de son schéma. */
-    private suspend fun call(tool: Tool, window: DateWindow) =
-        mcp.callTool(tool.name, ArgFiller.fill(tool.inputSchema.properties, tool.inputSchema.required, window, today = LocalDate.now(clock)))
+    private suspend fun call(tool: Tool, window: DateWindow, section: SnapshotSection = SnapshotSection.SCHEDULE) =
+        mcp.callTool(tool.name, section.arguments(tool, window, LocalDate.now(clock)))
 
     /** Force la reconstruction au prochain [get] (ex. après une écriture dans COROS). */
     suspend fun invalidate() {
@@ -237,12 +266,15 @@ class ContextSnapshot(
 
     private suspend fun collect(): Map<SnapshotSection, String> = coroutineScope {
         val tools = mcp.listTools().associateBy { it.name }
-        SnapshotSection.entries.mapNotNull { section ->
-            val tool = tools[section.tool] ?: tools.values.firstOrNull { section.fallback(it.name) }
-            tool?.let { section to it }
+        SnapshotSection.entries.map { section ->
+            section to (tools[section.tool] ?: tools.values.firstOrNull { section.fallback(it.name) })
         }.map { (section, tool) ->
             async {
-                val result = withTimeoutOrNull(30_000) { runCatchingCancellable { call(tool, section.window) } }
+                if (tool == null) {
+                    mcp.noteMissing(section.tool)
+                    return@async section to "$UNAVAILABLE (COROS n'a plus l'outil ${section.tool})"
+                }
+                val result = withTimeoutOrNull(30_000) { runCatchingCancellable { call(tool, section.window, section) } }
                 val outcome = result?.getOrNull()
                 // La cause reste visible : une panne COROS ne passe pas pour une absence de données.
                 val body = when {

@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Fiche de séance COROS (`getActivityDetail`, texte constaté le 16/10/2026) :
+ * Fiche de séance COROS (`queryActivitySummary`, `getActivityDetail` avant le 17/12/2026 ; texte constaté le 16/10/2026) :
  * « Training Load: 42 », « Aerobic TE: 2.1 », « Training Focus: Base », « Perceived Effort: Very Easy »…
  */
 object ActivityDetailParser {
@@ -374,6 +374,11 @@ object LapAnalysis {
 
 /** Lit et garde le détail COROS des séances (une fois par séance), tours compris pour la course et le vélo. */
 class ActivityDetailSync(private val mcp: CorosMcpClient, private val db: CoachDatabase) {
+    private companion object {
+        /** Fiche de séance : nom actuel, puis celui d'avant le 17/12/2026. */
+        val SUMMARY_TOOLS = listOf("queryActivitySummary", "getActivityDetail")
+    }
+
     private suspend fun call(name: String, activity: ActivityLogEntity): String? = mcp.callForActivity(name, activity)
 
     private fun isRunOrBike(a: ActivityLogEntity): Boolean = DashboardStats.isRunOrBike(a.sport)
@@ -413,7 +418,7 @@ class ActivityDetailSync(private val mcp: CorosMcpClient, private val db: CoachD
      */
     suspend fun fetch(activity: ActivityLogEntity, force: Boolean = false): ActivityDetailEntity? {
         if (!force) db.details().get(activity.labelId)?.let { return it }
-        val text = call("getActivityDetail", activity) ?: return null
+        val text = SUMMARY_TOOLS.firstNotNullOfOrNull { call(it, activity) } ?: return null
         var detail = ActivityDetailParser.parse(text, activity)
         if (isRunOrBike(activity)) {
             call(StrengthSync.LAP_TOOL, activity)?.takeIf(LapAnalysis::readable)?.let { laps -> detail = withLaps(detail, activity, laps, reread = false) }

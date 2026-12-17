@@ -13,6 +13,13 @@ import java.util.Locale
 object ChatLabels {
     private val TOOLS = mapOf(
         "querySportRecords" to "activités COROS",
+        "queryActivitySummary" to "fiche de la séance",
+        "queryActivityDetail" to "conditions de la séance",
+        "queryPersonalRecords" to "records personnels",
+        "queryEvoLab" to "récupération, charge et forme",
+        "queryHeartRateTimeSeries" to "fréquence cardiaque",
+        "querySleepStages" to "phases de sommeil",
+        // Noms d'avant le 17/12/2026, encore dans les anciennes discussions.
         "getActivityDetail" to "fiche de la séance",
         "queryActivityLapData" to "tours de la séance",
         "queryCustomActivityLapData" to "tours de la séance",

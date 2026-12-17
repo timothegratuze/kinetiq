@@ -371,7 +371,7 @@ data class DailyMetricEntity(
 )
 
 /**
- * Détail COROS d'une séance (getActivityDetail, et tours pour la course et le vélo), lu une fois puis gardé :
+ * Détail COROS d'une séance (queryActivitySummary, et tours pour la course et le vélo), lu une fois puis gardé :
  * table à part, pour que la synchro des activités ne l'écrase jamais.
  */
 @Serializable
@@ -517,7 +517,7 @@ data class SwimSessionEntity(
     val parser: Int = 1,
 )
 
-/** Prédictions COROS du jour (queryFitnessAssessmentOverview), pour la trajectoire vers la course objectif. */
+/** Prédictions COROS du jour (queryEvoLab), pour la trajectoire vers la course objectif. */
 @Serializable
 @Entity(tableName = "race_predictions")
 data class RacePredictionEntity(
