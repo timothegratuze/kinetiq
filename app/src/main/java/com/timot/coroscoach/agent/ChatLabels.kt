@@ -53,6 +53,7 @@ object ChatLabels {
         LocalTools.FIND_RACES to "historique COROS",
         LocalTools.BUILD_FRAME to "charpente",
         LocalTools.ADJUST_WEEK to "charpente",
+        LocalTools.ADAPT_FRAME to "charpente",
         LocalTools.SAVE_RACE_LESSONS to "leçons de course",
         LocalTools.GET_WEEKLY to "bilans",
         LocalTools.SAVE_WEEKLY to "bilans",

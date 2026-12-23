@@ -25,9 +25,9 @@ object ToolScope {
      */
     fun allowsLocal(mode: AgentMode, name: String): Boolean = when (mode) {
         AgentMode.CHAT, AgentMode.PLAN -> true
-        AgentMode.CHECKIN -> name !in setOf(LocalTools.SAVE_WEEKLY, LocalTools.SAVE_RACE_LESSONS, LocalTools.GET_RUNNING_FORM, LocalTools.FIND_RACES, LocalTools.BUILD_FRAME, LocalTools.ADJUST_WEEK)
-        AgentMode.DEBRIEF -> name !in setOf(LocalTools.SAVE_WEEKLY, LocalTools.LABEL_STRENGTH, LocalTools.HYDRATION, LocalTools.FIND_RACES, LocalTools.BUILD_FRAME, LocalTools.ADJUST_WEEK)
-        AgentMode.RACE -> name !in setOf(LocalTools.SAVE_WEEKLY, LocalTools.SAVE_RACE_LESSONS, LocalTools.LABEL_STRENGTH, LocalTools.LABEL_SESSION, LocalTools.GET_RUNNING_FORM, LocalTools.FIND_RACES, LocalTools.BUILD_FRAME, LocalTools.ADJUST_WEEK)
+        AgentMode.CHECKIN -> name !in setOf(LocalTools.SAVE_WEEKLY, LocalTools.SAVE_RACE_LESSONS, LocalTools.GET_RUNNING_FORM, LocalTools.FIND_RACES, LocalTools.BUILD_FRAME, LocalTools.ADJUST_WEEK, LocalTools.ADAPT_FRAME)
+        AgentMode.DEBRIEF -> name !in setOf(LocalTools.SAVE_WEEKLY, LocalTools.LABEL_STRENGTH, LocalTools.HYDRATION, LocalTools.FIND_RACES, LocalTools.BUILD_FRAME, LocalTools.ADJUST_WEEK, LocalTools.ADAPT_FRAME)
+        AgentMode.RACE -> name !in setOf(LocalTools.SAVE_WEEKLY, LocalTools.SAVE_RACE_LESSONS, LocalTools.LABEL_STRENGTH, LocalTools.LABEL_SESSION, LocalTools.GET_RUNNING_FORM, LocalTools.FIND_RACES, LocalTools.BUILD_FRAME, LocalTools.ADJUST_WEEK, LocalTools.ADAPT_FRAME)
         AgentMode.WEEKLY -> name !in setOf(LocalTools.SAVE_RACE_LESSONS, LocalTools.LABEL_STRENGTH, LocalTools.HYDRATION, LocalTools.FIND_RACES, LocalTools.BUILD_FRAME)
         // Bilan du mois : lecture seule (plus une note durable si besoin).
         AgentMode.MONTHLY -> name in setOf(LocalTools.GET_WEEKLY, LocalTools.GET_STRENGTH, LocalTools.GET_RUNNING_FORM, LocalTools.REFRESH_SNAPSHOT, LocalTools.REMEMBER)

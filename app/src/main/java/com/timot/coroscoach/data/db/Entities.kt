@@ -595,6 +595,8 @@ data class PlanFrameEntity(
     val paceOffsetSec: Int? = null,
     val paceOffsetDate: String? = null,
     val paceDriftDismissed: String? = null,
+    /** Dernière adaptation du volume au réalisé (date ISO) : les semaines d'avant ne comptent plus dans l'écart. */
+    val adaptedOn: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
 )
 

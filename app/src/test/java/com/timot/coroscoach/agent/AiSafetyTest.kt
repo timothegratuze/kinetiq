@@ -82,7 +82,7 @@ class AiSafetyTest {
 
     @Test
     fun `profil et charpente passent par une carte a valider`() {
-        assertEquals(setOf(LocalTools.UPDATE_PROFILE, LocalTools.BUILD_FRAME), LocalTools.NEEDS_APPROVAL)
+        assertEquals(setOf(LocalTools.UPDATE_PROFILE, LocalTools.BUILD_FRAME, LocalTools.ADAPT_FRAME), LocalTools.NEEDS_APPROVAL)
     }
 
     @Test

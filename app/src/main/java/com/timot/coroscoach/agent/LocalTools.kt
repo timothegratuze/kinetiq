@@ -53,7 +53,7 @@ class LocalTools(
     val names = setOf(
         UPDATE_PROFILE, REMEMBER, FORGET, GET_WEEKLY, SAVE_WEEKLY, REFRESH_SNAPSHOT, ADD_RACE, UPDATE_RACE,
         WEATHER, HYDRATION, SAVE_RACE_LESSONS, GET_STRENGTH, LABEL_STRENGTH, LABEL_SESSION, GET_RUNNING_FORM, FIND_RACES,
-        BUILD_FRAME, ADJUST_WEEK,
+        BUILD_FRAME, ADJUST_WEEK, ADAPT_FRAME,
     )
 
     private fun raceProperties(requireAll: Boolean) = buildJsonObject {
@@ -406,6 +406,17 @@ class LocalTools(
             },
         ),
         Msg.functionTool(
+            ADAPT_FRAME,
+            "Recalcule le volume de toutes les semaines à venir de la charpente quand le réalisé s'en écarte plusieurs semaines de " +
+                "suite (au moins ${FrameAdapt.WEEKS_ABOVE} au-dessus, ou ${UnderLoad.WEEKS} en dessous). Calcul de l'app, jamais le tien : +10 % au plus par " +
+                "semaine, pic relevé de 20 % au plus ; phases, séances clés, sortie longue et course visée ne changent pas. Crée une " +
+                "carte avant / après : rien ne change sans validation de l'athlète. Pour une seule semaine : $ADJUST_WEEK.",
+            buildJsonObject {
+                put("type", "object")
+                putJsonObject("properties") {}
+            },
+        ),
+        Msg.functionTool(
             REFRESH_SNAPSHOT,
             "Recharge l'instantané des données COROS (sommeil, VFC, activités, calendrier) en ignorant le cache.",
             buildJsonObject {
@@ -485,6 +496,18 @@ class LocalTools(
                 )
             }
         }
+        ADAPT_FRAME -> {
+            val today = LocalDate.now()
+            when (val found = adaptation(today)) {
+                is Adapt.Refused -> Preview.None(found.text)
+                is Adapt.Ready -> Preview.Card(
+                    title = "Charpente adaptée à ton volume : " + FrameAdapt.describe(found.value.trend),
+                    before = FrameAdapt.lines(found.value.before),
+                    after = FrameAdapt.lines(found.value.after),
+                    detail = FrameAdapt.describe(found.value.trend) + ".\nAprès validation :\n" + FrameText.table(found.value.after),
+                )
+            }
+        }
         else -> Preview.None("Erreur : $name ne passe pas par une carte à valider.")
     }
 
@@ -492,6 +515,7 @@ class LocalTools(
     fun applied(name: String, result: String): Boolean = when (name) {
         UPDATE_PROFILE -> result.startsWith("Profil mis à jour")
         BUILD_FRAME -> result.startsWith("Charpente enregistrée")
+        ADAPT_FRAME -> result.startsWith("Charpente adaptée")
         else -> false
     }
 
@@ -507,6 +531,24 @@ class LocalTools(
         "zones" -> p.zones
         "notes" -> p.notes
         else -> ""
+    }
+
+    private sealed interface Adapt {
+        data class Refused(val text: String) : Adapt
+        data class Ready(val value: FrameFlow.Adaptation) : Adapt
+    }
+
+    /** Adaptation de la charpente à proposer, ou la raison de ne pas le faire. */
+    private suspend fun adaptation(today: LocalDate): Adapt {
+        if (db.frames().active() == null) return Adapt.Refused("Erreur : aucune charpente active (build_frame d'abord).")
+        // Hausse : jamais pendant un statut en cours ([FrameFlow.adaptation] n'en signale alors aucune).
+        val status = AthleteStatus.active(db.status().current(), today)
+        val found = FrameFlow.adaptation(db, today)
+            ?: return if (status != null) Adapt.Refused("Statut en cours (malade, voyage ou reprise) : pas de hausse de la charpente avant la fin.") else Adapt.Refused("Aucun écart répété entre le volume couru et la charpente : rien à adapter ($ADJUST_WEEK pour une seule semaine).")
+        return when {
+            found.after.isEmpty() -> Adapt.Refused("${FrameAdapt.describe(found.trend)}. Aucune semaine à venir à changer : la charpente reste.")
+            else -> Adapt.Ready(found)
+        }
     }
 
     private sealed interface FrameRequest {
@@ -751,6 +793,16 @@ class LocalTools(
                 )
             }
         }
+        ADAPT_FRAME -> {
+            val today = LocalDate.now()
+            when (val found = adaptation(today)) {
+                is Adapt.Refused -> found.text
+                is Adapt.Ready -> {
+                    FrameFlow.adapt(db, found.value, today)
+                    "Charpente adaptée (onglet Plan) : ${FrameAdapt.describe(found.value.trend)}. ${found.value.after.size} semaine(s) recalculée(s)."
+                }
+            }
+        }
         ADJUST_WEEK -> {
             val today = LocalDate.now()
             fun text(key: String) = args[key]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
@@ -849,8 +901,9 @@ class LocalTools(
          * Outils locaux qui ne s'exécutent qu'après validation de l'athlète (carte avant / après, comme une écriture
          * COROS) : ils remplacent une donnée durable que rien d'autre ne permet de retrouver.
          */
-        val NEEDS_APPROVAL = setOf(UPDATE_PROFILE, BUILD_FRAME)
+        val NEEDS_APPROVAL = setOf(UPDATE_PROFILE, BUILD_FRAME, ADAPT_FRAME)
         const val ADJUST_WEEK = "adjust_week_targets"
+        const val ADAPT_FRAME = "adapt_frame"
 
         val RACE_SPORTS = listOf(RaceHistory.SPORT_RUN, RaceHistory.SPORT_TRAIL, RaceHistory.SPORT_TRIATHLON, RaceHistory.SPORT_BACKYARD)
 

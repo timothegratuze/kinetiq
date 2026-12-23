@@ -325,6 +325,12 @@ class CoachAgent(
         val frameText = runCatchingCancellable {
             listOfNotNull(
                 db.frames().active()?.let { FrameText.describe(it, db.frames().weeks(it.id), today) },
+                // Signalé là où le coach peut le proposer : ailleurs, il n'a pas l'outil.
+                if (ToolScope.allowsLocal(mode, LocalTools.ADAPT_FRAME)) {
+                    FrameFlow.adaptation(db, today)?.takeIf { it.after.isNotEmpty() }?.line()
+                } else {
+                    null
+                },
                 db.frames().draft()?.let { "Brouillon préparé après une course, à adopter dans l'onglet Plan : ${FrameText.title(it, db.frames().weeks(it.id).size)}." },
             ).joinToString("\n").ifBlank { null }
         }.getOrNull()
@@ -872,8 +878,12 @@ class CoachAgent(
             is LocalTools.Preview.Card -> preview
         }
         val arguments = args.toString()
-        // Même demande déjà en attente dans la discussion : pas de seconde carte.
-        val id = db.actions().pending(conversationId).firstOrNull { it.toolName == call.name && it.argumentsJson == arguments }?.id
+        // Même demande déjà en attente dans la discussion : pas de seconde carte. Une carte dont le calcul a changé depuis
+        // ne pourrait plus être appliquée : elle est retirée au profit de la nouvelle.
+        val (same, outdated) = db.actions().pending(conversationId).filter { it.toolName == call.name && it.argumentsJson == arguments }
+            .partition { it.before == card.before && it.after == card.after }
+        outdated.forEach { db.actions().claimReject(it.id) }
+        val id = same.firstOrNull()?.id
             ?: db.actions().insert(
                 PendingActionEntity(
                     conversationId = conversationId,

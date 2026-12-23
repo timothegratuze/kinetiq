@@ -841,6 +841,24 @@ class CoachAgentTest {
     }
 
     @Test
+    fun `carte locale dont le calcul a change - remplacee, une seule reste a valider`() = runBlocking {
+        db.profile().upsert(com.timot.coroscoach.data.db.AthleteProfileEntity(injuries = "Entorse"))
+        val conversationId = db.conversations().insert(ConversationEntity(title = "t"))
+        fun script(id: String) = toolCall(id, LocalTools.UPDATE_PROFILE, buildJsonObject { put("injuries", "RAS") }).let {
+            ScriptedLlm(mutableListOf(LlmResponse(null, listOf(it), raw(it), "tool_calls"), LlmResponse("Valide la carte.", emptyList(), null, "stop")))
+        }
+        db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.USER, content = "Guéri"))
+        agent(script("a"), FakeCoros()).run(conversationId)
+        val old = db.actions().pending(conversationId).single()
+        db.profile().upsert(db.profile().get()!!.copy(injuries = "Tendinite"))
+        db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.USER, content = "Repropose"))
+        agent(script("b"), FakeCoros()).run(conversationId)
+        val current = db.actions().pending(conversationId).single()
+        assertTrue(current.id != old.id && current.before!!.endsWith("Tendinite"))
+        assertEquals(com.timot.coroscoach.data.db.ActionStatus.REJECTED, db.actions().get(old.id)!!.status)
+    }
+
+    @Test
     fun `profil - carte a valider, rien n'est ecrit avant le tap`() = runBlocking {
         db.profile().upsert(com.timot.coroscoach.data.db.AthleteProfileEntity(injuries = "Tendinite d'Achille (2025)"))
         val conversationId = db.conversations().insert(ConversationEntity(title = "t"))

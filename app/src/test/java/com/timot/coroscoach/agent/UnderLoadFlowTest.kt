@@ -94,6 +94,19 @@ class UnderLoadFlowTest {
     }
 
     @Test
+    fun `carte d'adaptation du bilan en attente - rappelee avant l'envoi, plus apres validation`() = runBlocking {
+        scenario(listOf(36.0, 38.0, 40.0, 42.0))
+        val week = db.frames().weeks(db.frames().active()!!.id).single { it.weekStart == start.toString() }
+        db.frames().updateWeek(week.copy(reviewConversationId = 7))
+        assertNull(SundayFlow.alert(db, start, today))
+        val card = com.timot.coroscoach.data.db.PendingActionEntity(conversationId = 7, toolCallId = "c", toolName = LocalTools.ADAPT_FRAME, argumentsJson = "{}", title = "t")
+        val id = db.actions().insert(card)
+        assertTrue(SundayFlow.alert(db, start, today)!!.startsWith("Charpente à adapter à ton volume : valide la carte"))
+        db.actions().claim(id)
+        assertNull(SundayFlow.alert(db, start, today))
+    }
+
+    @Test
     fun `sans charpente active - pas d'alerte`() = runBlocking {
         assertNull(WeekBrief.underLoad(db, start, today))
         assertNull(SundayFlow.alert(db, start, today))

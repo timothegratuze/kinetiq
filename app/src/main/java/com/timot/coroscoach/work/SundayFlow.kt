@@ -10,6 +10,7 @@ import com.timot.coroscoach.CoachApp
 import com.timot.coroscoach.agent.AgendaRules
 import com.timot.coroscoach.agent.AgentMode
 import com.timot.coroscoach.agent.DateWindow
+import com.timot.coroscoach.agent.LocalTools
 import com.timot.coroscoach.agent.Prompts
 import com.timot.coroscoach.agent.RecoveryWeek
 import com.timot.coroscoach.agent.ScheduleParser
@@ -91,8 +92,17 @@ object SundayFlow {
     }
 
     /** Alerte de volume pour la notification du brief (3 semaines sous 85 % de la cible), ou null ; une erreur de lecture ne la bloque pas. */
-    suspend fun alert(db: CoachDatabase, start: LocalDate, today: LocalDate): String? =
-        runCatchingCancellable { WeekBrief.underLoad(db, start, today) }.getOrNull()?.notice()
+    suspend fun alert(db: CoachDatabase, start: LocalDate, today: LocalDate): String? = listOfNotNull(
+        runCatchingCancellable { pendingAdaptation(db, start) }.getOrNull(),
+        runCatchingCancellable { WeekBrief.underLoad(db, start, today) }.getOrNull()?.notice(),
+    ).joinToString("\n").ifBlank { null }
+
+    /** Carte d'adaptation proposée au bilan et pas encore validée : après l'envoi du brief, la semaine garde l'ancienne cible. */
+    private suspend fun pendingAdaptation(db: CoachDatabase, start: LocalDate): String? {
+        val review = week(db, start)?.second?.reviewConversationId ?: return null
+        return "Charpente à adapter à ton volume : valide la carte dans le bilan avant l'envoi, sinon cette semaine garde l'ancienne cible."
+            .takeIf { db.actions().pending(review).any { it.toolName == LocalTools.ADAPT_FRAME } }
+    }
 
     /** Annonce de la semaine de récup (notification et écran), ou null ; une erreur de lecture ne bloque pas le brief. */
     suspend fun recovery(container: AppContainer, week: FrameWeekEntity): RecoveryWeek.Announcement? =
