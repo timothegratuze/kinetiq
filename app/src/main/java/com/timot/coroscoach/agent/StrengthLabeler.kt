@@ -39,6 +39,9 @@ class StrengthLabeler(
         }
     }
 
+    private fun stillRunning(date: LocalDate) =
+        "Séance du $date encore en cours sur la montre, ses séries sont incomplètes : rien n'est enregistré. Recommence une fois la séance arrêtée et synchronisée."
+
     private fun kg(v: Double) = String.format(Locale.FRANCE, if (v % 1.0 == 0.0) "%.0f" else "%.1f", v)
 
     private fun setLine(index: Int, s: StrengthSet, named: Boolean = false) =
@@ -80,6 +83,7 @@ class StrengthLabeler(
         val (activity, error) = pick(date, labelId)
         if (activity == null) return error.orEmpty()
         val text = laps(activity) ?: return "Détail COROS indisponible pour la séance du $date."
+        if (LiveActivity.inProgress(text)) return stillRunning(date)
         val sets = StrengthParser.sets(text)
         if (sets.isEmpty()) return "Aucune série enregistrée dans la séance du $date."
         val programmed = sets.any { !StrengthParser.isGeneric(it.exercise) }
@@ -139,10 +143,14 @@ class StrengthLabeler(
             )
         }
         val text = laps(activity)
+        // Séance encore en cours sur la montre : ses séries sont partielles, et une séance enregistrée n'est plus relue.
+        // Seuls des exercices entièrement déclarés (séance en salle, écran de saisie) se passent d'elles.
+        val live = text != null && LiveActivity.inProgress(text)
+        if (live && cleaned.any { it.reps == null || it.weightKg == null }) return stillRunning(date)
         if (text == null && cleaned.any { it.reps == null }) {
             return "Détail COROS indisponible pour la séance du $date : réessaie plus tard."
         }
-        val sets = text?.let(StrengthParser::sets).orEmpty()
+        val sets = text?.takeUnless { live }?.let(StrengthParser::sets).orEmpty()
         val programmed = sets.any { !StrengthParser.isGeneric(it.exercise) }
         val declared = cleaned.sumOf { it.sets }
         // Séries au-delà de celles de la montre : ajoutées seulement avec leurs répétitions déclarées.

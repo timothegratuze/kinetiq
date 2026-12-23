@@ -147,6 +147,106 @@ class SundayFlowTest {
     }
 
     @Test
+    fun `22 h le dimanche - coach sans reponse, semaine a renvoyer et athlete prevenu`() = runBlocking {
+        app.connectCoros()
+        container.secure.put(SecureStore.LLM_API_KEY, "AIza-test")
+        frame()
+        val next = start.plusWeeks(1)
+        val sunday = next.minusDays(1)
+        // Bilan et brief préparés le soir, puis l'IA ne rend plus rien au moment de l'envoi.
+        SundayFlow.prepare(app, container, sunday, notify = false)
+        app.coros.onLlm = { "" }
+        val sent = SundayFlow.sendIfPending(app, container, sunday, beforeLlm = {})!!
+        assertTrue(sent, sent.startsWith("semaine du ${next.format(DateTimeFormatter.ofPattern("d/MM"))} non envoyée : "))
+        val week = SundayFlow.week(db, next)!!.second
+        assertNull(week.briefSentAt)
+        assertNull(week.briefConversationId)
+        assertNotNull(week.briefPreparedAt)
+        val notification = shadowOf(app.getSystemService(NotificationManager::class.java)).getNotification(Notifier.WEEK_BRIEF_ID)
+        assertEquals("Semaine non envoyée", notification.extras.getString("android.title"))
+        assertTrue(notification.extras.getCharSequence("android.text").toString().startsWith("Le coach n'a pas pu répondre"))
+
+        // IA revenue : l'envoi repart, dans une nouvelle discussion.
+        app.coros.onLlm = { "Voici ta semaine." }
+        assertTrue(SundayFlow.sendIfPending(app, container, sunday, beforeLlm = {})!!.endsWith("envoyée à Argon sans relecture"))
+        assertNotNull(SundayFlow.week(db, next)!!.second.briefSentAt)
+    }
+
+    @Test
+    fun `22 h le dimanche - semaine envoyee par l'athlete pendant la preparation, sa discussion reste`() = runBlocking {
+        app.connectCoros()
+        container.secure.put(SecureStore.LLM_API_KEY, "AIza-test")
+        frame()
+        val next = start.plusWeeks(1)
+        val sunday = next.minusDays(1)
+        SundayFlow.prepare(app, container, sunday, notify = false)
+        val answer = kotlinx.coroutines.CompletableDeferred<String>()
+        app.coros.onLlm = { answer.await() }
+        var mine: Long? = null
+        assertNull(SundayFlow.sendIfPending(app, container, sunday, beforeLlm = { mine = SundayFlow.send(container, next, sunday, wait = false) }))
+        // Le coach n'a pas encore répondu : rien n'est annulé, aucune alerte.
+        val week = SundayFlow.week(db, next)!!.second
+        assertNotNull(week.briefSentAt)
+        assertEquals(mine, week.briefConversationId)
+        assertNotNull(db.conversations().get(mine!!))
+        val titles = app.getSystemService(NotificationManager::class.java).activeNotifications.map { it.notification.extras.getString("android.title") }
+        assertTrue(titles.toString(), "Semaine non envoyée" !in titles)
+        answer.complete("Voici ta semaine.")
+        kotlinx.coroutines.withTimeout(10_000) { while (container.runner.visibleReply(mine!!) == null) kotlinx.coroutines.delay(20) }
+        assertEquals("Voici ta semaine.", container.runner.visibleReply(mine!!))
+    }
+
+    @Test
+    fun `22 h le dimanche - envoi coupe avant la reponse, la semaine repart, sauf si l'athlete l'a arretee`() = runBlocking {
+        app.connectCoros()
+        container.secure.put(SecureStore.LLM_API_KEY, "AIza-test")
+        frame()
+        val next = start.plusWeeks(1)
+        val sunday = next.minusDays(1)
+        SundayFlow.prepare(app, container, sunday, notify = false)
+        // Téléphone redémarré pendant la génération : semaine marquée envoyée, discussion vide.
+        suspend fun cut(): Long {
+            val id = container.runner.newConversation(AgentMode.PLAN, trigger = "[Semaine à générer]", title = "Semaine")
+            val week = SundayFlow.week(db, next)!!.second
+            db.frames().markBriefSent(week.frameId, week.weekStart, System.currentTimeMillis() - 60_000, id)
+            return id
+        }
+        val stoppedId = cut()
+        db.messages().insert(com.timot.coroscoach.data.db.MessageEntity(conversationId = stoppedId, role = com.timot.coroscoach.data.db.Role.EVENT, content = com.timot.coroscoach.data.db.Events.STOPPED))
+        assertNull(SundayFlow.sendIfPending(app, container, sunday, beforeLlm = {}))
+        assertEquals(stoppedId, SundayFlow.week(db, next)!!.second.briefConversationId)
+        val lostId = cut()
+        assertTrue(SundayFlow.sendIfPending(app, container, sunday, beforeLlm = {})!!.endsWith("envoyée à Argon sans relecture"))
+        val week = SundayFlow.week(db, next)!!.second
+        assertTrue(week.briefConversationId != lostId)
+        assertNotNull(container.runner.visibleReply(week.briefConversationId!!))
+        assertNull(db.conversations().get(lostId))
+        // Réponse reçue : plus rien à renvoyer.
+        assertNull(SundayFlow.sendIfPending(app, container, sunday, beforeLlm = {}))
+    }
+
+    @Test
+    fun `sauvegarde de la semaine en echec - rien n'est efface, athlete prevenu`() = runBlocking {
+        val old = System.currentTimeMillis() - 500L * 24 * 3_600_000
+        val checkin = db.conversations().insert(
+            com.timot.coroscoach.data.db.ConversationEntity(title = "Check-in", kind = com.timot.coroscoach.data.db.ConversationKind.CHECKIN, createdAt = old, updatedAt = old),
+        )
+        container.settings.update { it.copy(autoExportEnabled = true, weeklyEnabled = false, retentionMonths = 12) }
+        // Dossier des sauvegardes impossible à créer : un fichier porte son nom.
+        val exports = java.io.File(app.filesDir, "exports")
+        exports.deleteRecursively()
+        exports.writeText("x")
+        weekly().doWork()
+        assertNotNull(db.conversations().get(checkin))
+        val titles = app.getSystemService(NotificationManager::class.java).activeNotifications.map { it.notification.extras.getString("android.title") }
+        assertTrue(titles.toString(), "Sauvegarde en échec" in titles)
+        // Sauvegarde réussie : la purge reprend.
+        exports.delete()
+        weekly().doWork()
+        assertNull(db.conversations().get(checkin))
+    }
+
+    @Test
     fun `bilan hebdo programme - saute s'il est fait avec le brief, sinon fait et rattache a la semaine`() = runBlocking {
         app.connectCoros()
         container.secure.put(SecureStore.LLM_API_KEY, "AIza-test")

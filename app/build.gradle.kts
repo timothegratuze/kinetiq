@@ -83,7 +83,11 @@ android {
         unitTests.isIncludeAndroidResources = true
         // SQLite des tests Robolectric par sqlite4java : la bibliothèque native par défaut (libandroid_runtime.dll,
         // extraite dans Temp) est bloquée par le contrôle d'application de Windows (constaté le 23/10/2026).
-        unitTests.all { it.systemProperty("robolectric.sqliteMode", "LEGACY") }
+        unitTests.all {
+            it.systemProperty("robolectric.sqliteMode", "LEGACY")
+            // Classes de test réparties sur la moitié des cœurs, trois processus au plus (mémoire).
+            it.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 3)
+        }
     }
 
     // Une erreur de lint fait échouer `ci` ; les avertissements sont dans le rapport.

@@ -199,6 +199,66 @@ class PlanRulesTest {
     }
 
     @Test
+    fun `sortie longue - plan qui monte semaine apres semaine, chaque sortie jugee sur celle d'avant`() {
+        // 14 km faits ; 15 km prévus le 1/11 : 16,5 km le 8/11 tiennent dans les 10 %, pas face aux seuls 14 km faits.
+        val rising = facts(planned = listOf(row("2026-11-01", "Sortie longue", 15.0, 120, 202)))
+        assertTrue(check(proposed("20261108", "Sortie longue", easyM(16_500)), rising).none { it.text.startsWith("Sortie de") })
+        val v = check(proposed("20261108", "Sortie longue", easyM(17_000)), rising)
+        assertTrue(v.toString(), v.any {
+            it.level == Level.HARD && it.text.startsWith("Sortie de 17,0 km : plus de 10 % au-dessus de la plus longue prévue d'ici là (15,0 km le dimanche 1 nov.)") &&
+                it.text.endsWith("Reste sous 16,5 km.")
+        })
+        // Même chose avec une sortie encore proposée, pas validée.
+        val pending = proposed("20261101", "Sortie longue", easyM(15_000))
+        assertTrue(check(proposed("20261108", "Sortie longue", easyM(16_500)), facts(planned = emptyList()), others = listOf(pending)).none { it.text.startsWith("Sortie de") })
+        // Une sortie prévue après, ou le jour même, ne sert pas de référence.
+        val after = facts(planned = listOf(row("2026-11-15", "Sortie longue", 15.0, 120, 202)))
+        assertTrue(check(proposed("20261108", "Sortie longue", easyM(16_500)), after).any { it.level == Level.HARD && it.text.startsWith("Sortie de 16,5 km") })
+    }
+
+    @Test
+    fun `sortie longue - une competition prevue ne releve pas le plafond des sorties qui la suivent`() {
+        // 14 km faits, semi au calendrier le 1/11 : 20 km le 8/11 se jugent sur les 14 km courus.
+        val calendar = listOf(row("2026-11-01", "Semi de la ville", 21.1, 110, 202))
+        val half = RaceEntity(name = "Semi de la ville", date = "2026-11-01", priority = RacePriority.B)
+        val v = check(proposed("20261108", "Sortie longue", easyM(20_000)), facts(planned = calendar, races = listOf(half)))
+        assertTrue(v.toString(), v.any { it.level == Level.HARD && it.text.startsWith("Sortie de 20,0 km : plus de 10 % au-dessus de la plus longue des 30 derniers jours (14,0 km)") })
+        // Même ligne sans compétition ce jour-là (écartée par l'athlète) : une sortie prévue comme une autre.
+        val plain = facts(planned = calendar, races = listOf(half.copy(dismissed = true)))
+        assertTrue(check(proposed("20261108", "Sortie longue", easyM(20_000)), plain).none { it.text.startsWith("Sortie de") })
+    }
+
+    @Test
+    fun `sortie longue - seance lointaine jugee sur ce que l'athlete court, pas sur une fenetre videe`() {
+        // 20 km il y a 22 jours, 10 km il y a 8 jours : à J+20 la fenêtre de 30 jours ne garderait que les 10 km.
+        val f = facts(planned = emptyList()).copy(
+            done = listOf(PlanRules.Done(today.minusDays(22), run = true, km = 20.0, key = true), PlanRules.Done(today.minusDays(8), run = true, km = 10.0, key = false)),
+        )
+        fun inDays(days: Long, m: Int) = proposed(today.plusDays(days).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE), "Sortie longue", easyM(m))
+        assertTrue(check(inDays(20, 21_500), f).none { it.text.startsWith("Sortie de") })
+        assertTrue(check(inDays(20, 23_000), f).any { it.level == Level.HARD && it.text.contains("la plus longue des 30 derniers jours (20,0 km)") })
+        // À plus de 30 jours sans rien de prévu avant : contrôlée quand même, +10 % par semaine (5 semaines : 32,2 km).
+        assertTrue(check(inDays(37, 32_000), f).none { it.text.startsWith("Sortie de") })
+        val far = check(inDays(37, 33_000), f)
+        assertTrue(far.toString(), far.any { it.level == Level.HARD && it.text.startsWith("Sortie de 33,0 km : plus de 10 % par semaine d'ici là au-dessus de la plus longue des 30 derniers jours (20,0 km)") })
+        // Un footing prévu seul dans ces 30 jours ne dit rien de la progression : il ne bloque pas ce qui passait sans lui.
+        fun easy(days: Long, id: Int) = row(today.plusDays(days).toString(), "Footing", 8.0, 50, id)
+        assertTrue(check(inDays(60, 32_000), f).none { it.text.startsWith("Sortie de") })
+        assertTrue(check(inDays(60, 32_000), f.copy(planned = listOf(easy(40, 301)))).none { it.text.startsWith("Sortie de") })
+        // Semaines d'avant planifiées, toutes en footings courts : là, 32 km seraient un vrai saut.
+        val filled = f.copy(planned = listOf(easy(33, 301), easy(40, 302), easy(47, 303), easy(54, 304)))
+        assertTrue(check(inDays(60, 32_000), filled).any { it.level == Level.HARD && it.text.startsWith("Sortie de 32,0 km : plus de 10 % au-dessus") })
+    }
+
+    @Test
+    fun `calendrier lu en partie - dit sur la carte au-dela, pas en deca`() {
+        val partial = facts().copy(plannedUntil = LocalDate.of(2026, 11, 8))
+        val beyond = check(proposed("20261110", "Footing", easyM(6_000)), partial)
+        assertTrue(beyond.toString(), beyond.any { it.level == Level.SOFT && it.text == "Calendrier COROS lu jusqu'au dimanche 8 nov. seulement : les séances prévues après ne sont pas comptées." })
+        assertTrue(check(proposed("20261107", "Footing", easyM(6_000)), partial).none { it.text.startsWith("Calendrier COROS lu") })
+    }
+
+    @Test
     fun `volume de la semaine - signale au-dela de 10 pourcent, hausse brutale rappelee au-dela de 20`() {
         // Semaine du 2/11 : 32 km prévus ; moyenne des 3 précédentes 30 km (dont la semaine en cours : 8 faits + 22 prévus).
         // Au-delà de 20 % : signalé seulement (choix de l'athlète du 02/12/2026), la limite est rappelée.
@@ -275,6 +335,13 @@ class PlanRulesTest {
         val library = PlanRules.parse("scheduleWorkout", Json.parseToJsonElement("""{"workoutId":"481121633940193679","date":"20261127"}""").jsonObject, pace)!!
         assertTrue(check(library, facts(races = listOf(race))).single().let { it.level == Level.SOFT && it.text.startsWith("Séance de la bibliothèque à J-2 de Jean Moulin") })
         assertTrue(check(library.copy(date = LocalDate.of(2026, 11, 20)), facts(races = listOf(race))).isEmpty())
+        // Bibliothèque au nom explicite : bloquée comme une autre ; nom qui mêle léger et jambes : vigilance.
+        fun named(name: String) = PlanRules.parse(
+            "scheduleWorkout", Json.parseToJsonElement("""{"workoutId":"481121633940193679","date":"20261127"}""").jsonObject, pace, mapOf("481121633940193679" to name),
+        )!!
+        assertTrue(check(named("Muscu jambes"), facts(races = listOf(race))).any { it.level == Level.HARD && it.text.startsWith("Muscu jambes lourde à J-2 de Jean Moulin") })
+        assertTrue(check(named("Mobilité jambes"), facts(races = listOf(race))).none { it.level == Level.HARD })
+        assertTrue(check(named("Haut du corps"), facts(races = listOf(race))).isEmpty())
         // J-7, gainage, course C ou course à pied : rien.
         assertTrue(check(strength("20261122", "Muscu jambes"), facts(races = listOf(race))).isEmpty())
         assertTrue(check(strength("20261126", "Gainage 20'"), facts(races = listOf(race))).isEmpty())

@@ -184,10 +184,10 @@ object LapAnalysis {
     }
 
     /**
-     * Réponse de tours exploitable : JSON avec sa liste `lapGroups`, vide comprise. Sinon (message, réponse tronquée),
-     * rien n'est gardé : la séance reste à lire, au lieu d'être figée sans tours ni foulée.
+     * Réponse de tours exploitable : JSON avec sa liste `lapGroups`, vide comprise. Sinon (message, réponse tronquée,
+     * séance pas encore finie), rien n'est gardé : la séance reste à lire, au lieu d'être figée sans tours ni foulée.
      */
-    fun readable(text: String): Boolean = lapGroups(text) != null
+    fun readable(text: String): Boolean = !LiveActivity.inProgress(text) && lapGroups(text) != null
 
     /** Séance récente gardée sans tours : relue, COROS ne les donnant pas toujours le soir même. */
     const val REREAD_DAYS = 7L
@@ -412,19 +412,33 @@ class ActivityDetailSync(private val mcp: CorosMcpClient, private val db: CoachD
         return (lines.take(at) + comparison + lines.drop(at)).joinToString("\n")
     }
 
+    /** Lecture d'une séance : gardée en base, encore en cours sur la montre (rien n'est gardé), ou COROS sans réponse. */
+    sealed interface Reading {
+        data class Done(val detail: ActivityDetailEntity) : Reading
+        data object InProgress : Reading
+        data object Unavailable : Reading
+    }
+
+    /** Détail d'une séance ([read]) ; null si elle n'est pas finie ou si COROS ne répond pas. */
+    suspend fun fetch(activity: ActivityLogEntity, force: Boolean = false): ActivityDetailEntity? =
+        (read(activity, force) as? Reading.Done)?.detail
+
     /**
      * Détail d'une séance : lu dans COROS s'il manque (1 appel, + 1 pour les tours en course et vélo). [force] : relu
-     * et analysé de nouveau (séance étiquetée par le coach).
+     * et analysé de nouveau (séance étiquetée par le coach, mesures changées dans COROS).
      */
-    suspend fun fetch(activity: ActivityLogEntity, force: Boolean = false): ActivityDetailEntity? {
-        if (!force) db.details().get(activity.labelId)?.let { return it }
-        val text = SUMMARY_TOOLS.firstNotNullOfOrNull { call(it, activity) } ?: return null
+    suspend fun read(activity: ActivityLogEntity, force: Boolean = false): Reading {
+        if (!force) db.details().get(activity.labelId)?.let { return Reading.Done(it) }
+        val text = SUMMARY_TOOLS.firstNotNullOfOrNull { call(it, activity) } ?: return Reading.Unavailable
+        if (LiveActivity.inProgress(text)) return Reading.InProgress
         var detail = ActivityDetailParser.parse(text, activity)
         if (isRunOrBike(activity)) {
-            call(StrengthSync.LAP_TOOL, activity)?.takeIf(LapAnalysis::readable)?.let { laps -> detail = withLaps(detail, activity, laps, reread = false) }
+            val laps = call(StrengthSync.LAP_TOOL, activity)
+            if (laps != null && LiveActivity.inProgress(laps)) return Reading.InProgress
+            laps?.takeIf(LapAnalysis::readable)?.let { detail = withLaps(detail, activity, it, reread = false) }
         }
         db.details().upsert(detail)
-        return detail
+        return Reading.Done(detail)
     }
 
     /**

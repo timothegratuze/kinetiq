@@ -132,7 +132,7 @@ class SwimSync(
             .take(max)
         if (pending.isEmpty()) return 0
         val sessions = pending.mapInParallel { a ->
-            mcp.callForActivity(StrengthSync.LAP_TOOL, a)?.let { SwimParser.summarize(a, it) }
+            mcp.callForActivity(StrengthSync.LAP_TOOL, a)?.takeUnless(LiveActivity::inProgress)?.let { SwimParser.summarize(a, it) }
         }.filterNotNull()
         if (sessions.isNotEmpty()) db.swim().upsert(sessions)
         return sessions.size

@@ -10,6 +10,9 @@ import com.timot.coroscoach.data.db.PendingActionEntity
 import com.timot.coroscoach.data.db.RaceEntity
 import com.timot.coroscoach.data.db.RacePriority
 import com.timot.coroscoach.testutil.TestCoachApp
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -67,6 +70,49 @@ class SwapFlowTest {
         assertEquals(day(friday), moved["412"]!!["date"]!!.jsonPrimitive.content)
         assertEquals(day(wednesday), moved["413"]!!["date"]!!.jsonPrimitive.content)
         assertTrue(actions.all { !it.argumentsJson.contains("idInPlan") })
+    }
+
+    @Test
+    fun `onglet quitte pendant l'echange - la carte a quand meme les deux seances`() = runBlocking {
+        app.connectCoros()
+        val (vma, footing) = written().values.sortedBy { it.row.isoDate }
+        // L'athlète quitte Plan pendant la lecture du calendrier : la portée de l'écran est annulée.
+        val screen = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Job() + kotlinx.coroutines.Dispatchers.Default)
+        app.coros.onTool = { _, _ ->
+            screen.coroutineContext[kotlinx.coroutines.Job]!!.cancel()
+            com.timot.coroscoach.testutil.FakeCoros.Reply.Text("")
+        }
+        val job = screen.launch { SwapFlow.propose(container, container.corosTools, vma, footing) }
+        job.join()
+        assertTrue(job.isCancelled)
+        val id = db.conversations().all().single { it.title.startsWith("Échange du") }.id
+        assertEquals(2, db.actions().pending(id).size)
+        assertTrue(db.messages().list(id).any { it.content.orEmpty().startsWith("Échange proposé par l'app") })
+    }
+
+    @Test
+    fun `meme echange redemande - sa carte, jamais une seconde`() = runBlocking {
+        app.connectCoros()
+        val (vma, footing) = written().values.sortedBy { it.row.isoDate }
+        // Deux appuis presque en même temps, puis un troisième dans l'autre sens.
+        val asked = List(2) { async(kotlinx.coroutines.Dispatchers.Default) { SwapFlow.propose(container, container.corosTools, vma, footing) } }.awaitAll() +
+            SwapFlow.propose(container, container.corosTools, footing, vma)
+        val id = asked.map { (it as SwapFlow.Result.Proposed).conversationId }.distinct().single()
+        assertEquals(2, db.actions().pending(id).size)
+        assertEquals(1, db.conversations().all().count { it.title.startsWith("Échange du") })
+        // Une séance envoyée, l'autre en échec : la carte se relance, une nouvelle recréerait la première.
+        val (first, second) = db.actions().pending(id)
+        db.actions().update(first.copy(status = ActionStatus.EXECUTED))
+        db.actions().update(second.copy(status = ActionStatus.FAILED))
+        assertEquals(id, (SwapFlow.propose(container, container.corosTools, vma, footing) as SwapFlow.Result.Proposed).conversationId)
+        // Une envoyée, l'autre refusée : même chose, la première existe déjà dans COROS.
+        db.actions().update(second.copy(status = ActionStatus.REJECTED))
+        assertEquals(id, (SwapFlow.propose(container, container.corosTools, vma, footing) as SwapFlow.Result.Proposed).conversationId)
+        // Tout refusé : l'échange peut être proposé de nouveau.
+        db.actions().update(first)
+        db.actions().update(second)
+        db.actions().pending(id).forEach { db.actions().claimReject(it.id) }
+        assertTrue((SwapFlow.propose(container, container.corosTools, vma, footing) as SwapFlow.Result.Proposed).conversationId != id)
     }
 
     @Test

@@ -45,10 +45,19 @@ class DeepLinksTest {
         assertNull(route { putExtra(Notifier.EXTRA_DEBRIEF, "../settings") })
         assertEquals("strength?date=2026-12-02", route { putExtra(Notifier.EXTRA_OPEN_STRENGTH_DATE, "2026-12-02") })
         assertNull(route { putExtra(Notifier.EXTRA_OPEN_STRENGTH_DATE, "../settings") })
+        assertEquals("gym", route { putExtra(Notifier.EXTRA_OPEN_GYM, true) })
         assertEquals("journal", route { putExtra(Notifier.EXTRA_OPEN_JOURNAL, true) })
         assertEquals("races", route { putExtra(Notifier.EXTRA_OPEN_RACES, true) })
         assertEquals("settings", route { putExtra(Notifier.EXTRA_OPEN_SETTINGS, true) })
         assertNull(route { })
+    }
+
+    @Test
+    fun `raccourcis de l'icone - signes, chacun ouvre son ecran`() {
+        Shortcuts.publish(context)
+        val shortcuts = androidx.core.content.pm.ShortcutManagerCompat.getDynamicShortcuts(context).sortedBy { it.rank }
+        assertEquals(listOf("gym", "journal"), shortcuts.map { DeepLinks.route(it.intent) })
+        assertTrue(shortcuts.all { DeepLinks.trusted(context, it.intent) })
     }
 
     @Test

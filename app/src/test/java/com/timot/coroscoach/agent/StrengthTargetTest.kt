@@ -29,6 +29,14 @@ class StrengthTargetTest {
     }
 
     @Test
+    fun `semaine du Plan - faites, prevues et ce qui manque`() {
+        assertEquals("Muscu : 1 faite, 1 prévue sur 2 visées", StrengthTarget.weekLine(2, 1, 1))
+        assertEquals("Muscu : 1 faite sur 3 visées · 2 à placer", StrengthTarget.weekLine(3, 1, 0))
+        assertEquals("Muscu : aucune prévue sur 1 visée · 1 à placer", StrengthTarget.weekLine(1, 0, 0))
+        assertEquals("Muscu : 3 faites sur 2 visées", StrengthTarget.weekLine(2, 3, 0))
+    }
+
+    @Test
     fun `ligne du brief et du contexte`() {
         val line = StrengthTarget.line(StrengthTarget.preference("RUN", 0), week(RaceModels.Phase.TAPER), doneLastWeek = 2)
         assertEquals(

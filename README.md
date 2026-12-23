@@ -12,6 +12,7 @@ Branché sur une montre COROS, il lit tes données (activités, sommeil, VFC, r�
 ## Ce que fait l'app
 
 - **Chaque matin** : check-in (récupération, VFC, sommeil, FC repos) et météo du jour.
+- **À la salle** : tes séances types, avec les charges du jour calculées d'après tes dernières séances, minuteur de repos, records.
 - **Après une séance** de course ou de vélo : débrief avec ton ressenti, analyse par le coach à la demande.
 - **La veille d'une séance clé** : météo du créneau (chaleur, pluie, vent).
 - **Autour d'une course** : repérage dans le calendrier COROS, affûtage, briefing, résultats.

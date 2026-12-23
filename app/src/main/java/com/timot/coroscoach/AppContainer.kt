@@ -19,12 +19,14 @@ import com.timot.coroscoach.agent.StrengthInspector
 import com.timot.coroscoach.agent.RaceFinder
 import com.timot.coroscoach.agent.SessionLabeler
 import com.timot.coroscoach.agent.StrengthEntry
+import com.timot.coroscoach.agent.StrengthPrograms
 import com.timot.coroscoach.agent.StrengthLabeler
 import com.timot.coroscoach.agent.StrengthSync
 import com.timot.coroscoach.auth.CorosAuth
 import com.timot.coroscoach.data.BackupManager
 import com.timot.coroscoach.data.AiUsage
 import com.timot.coroscoach.data.AutomaticAi
+import com.timot.coroscoach.data.GymStore
 import com.timot.coroscoach.data.ModelAliases
 import com.timot.coroscoach.data.SecureStore
 import com.timot.coroscoach.data.SettingsRepository
@@ -144,6 +146,9 @@ class AppContainer(
     /** Modèles réels derrière les alias « -latest », pour chiffrer la consommation. */
     val modelAliases = ModelAliases(context) { llm.servedModel(it) }
 
+    /** Séance de muscu en cours à la salle. */
+    val gym = GymStore.of(context.applicationContext)
+
     /** Dernière récup COROS lue (accueil). */
     val readings = TodayReadings.of(context.applicationContext)
     val snapshot = ContextSnapshot(mcp, db, onRefresh = { sections ->
@@ -164,6 +169,7 @@ class AppContainer(
     private val strengthLabeler = StrengthLabeler(db, strengthSync::fetchLaps) { StrengthInspector.findOn(snapshot, it) }
     /** Saisie rapide d'un exercice de muscu (Suivi › Récup). */
     val strengthEntry = StrengthEntry(db, strengthLabeler)
+    val strengthPrograms = StrengthPrograms(db)
     private val sessionLabeler = SessionLabeler(db) { details.fetch(it, force = true) }
     private val raceFinder = RaceFinder(db, { snapshot.fetch(SnapshotSection.ACTIVITIES, it) }, dashboardSync::storeActivities, syncMemo)
     val localTools = LocalTools(db, weatherTool, strengthLabeler, sessionLabeler, raceFinder) { snapshot.get(force = true) }

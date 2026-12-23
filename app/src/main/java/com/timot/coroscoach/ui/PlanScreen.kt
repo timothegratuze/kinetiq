@@ -80,7 +80,9 @@ import com.timot.coroscoach.agent.ScheduleParser
 import com.timot.coroscoach.agent.ScreenContext
 import com.timot.coroscoach.agent.SessionWhy
 import com.timot.coroscoach.agent.SwapPlanner
+import com.timot.coroscoach.agent.StrengthTarget
 import com.timot.coroscoach.data.Settings
+import com.timot.coroscoach.data.db.StrengthSessionEntity
 import com.timot.coroscoach.data.db.FrameStatus
 import com.timot.coroscoach.data.db.FrameWeekEntity
 import com.timot.coroscoach.data.db.PlanFrameEntity
@@ -129,6 +131,8 @@ fun PlanScreen(
     openCreatePlan: () -> Unit = {},
     /** Écran « Mes records » (perfs de muscu), ouvert depuis une séance de muscu. */
     openRecords: () -> Unit = {},
+    /** Séance en salle, ouverte depuis la muscu du jour. */
+    openGym: () -> Unit = {},
     /** Réglages (reconnexion COROS quand la session a expiré). */
     openSettings: () -> Unit = {},
 ) {
@@ -202,6 +206,10 @@ fun PlanScreen(
     val draft by remember { container.db.frames().observeDraft() }.collectAsStateWithLifecycle(null)
     val draftWeeks by remember(draft?.id) { draft?.let { container.db.frames().observeWeeks(it.id) } ?: flowOf(emptyList()) }.collectAsStateWithLifecycle(emptyList())
     val scope = rememberCoroutineScope()
+    // Muscu des 4 dernières semaines : séances faites face à la cible de chaque semaine ; rien d'affiché sans muscu.
+    val strengthFrom = monday.minusWeeks(4).toString()
+    val strength by remember(strengthFrom) { container.db.strength().observeSince(strengthFrom) }.collectAsStateWithLifecycle(emptyList())
+    val settings by container.settings.flow.collectAsStateWithLifecycle(null)
     // « Pourquoi cette séance » : raisons des séances écrites et allure au seuil de référence, lues une fois.
     val reasons by produceState(SessionWhy.Reasons(), refreshKey) {
         value = runCatchingCancellable { SessionWhy.reasons(container.db.actions().executedWrites()) }.getOrDefault(SessionWhy.Reasons())
@@ -317,6 +325,7 @@ fun PlanScreen(
                         heat = heat,
                         openRaces = openRaces,
                         onRecords = openRecords.takeIf { PlanView.category(row) == DashboardStats.SportCategory.STRENGTH },
+                        onGym = openGym.takeIf { rowDate == today && PlanRules.strengthRow(row) && strength.none { it.date == todayIso } },
                         // Séance d'aujourd'hui ou à venir : la demande part au coach avec le Plan sous les yeux, rien n'est envoyé seul.
                         onAskModify = if (rowDate == null || rowDate.isBefore(today)) null else {
                             {
@@ -343,7 +352,8 @@ fun PlanScreen(
                     found
                 }
                 LaunchedEffect(todayIndex) {
-                    if (!scrolledToToday && todayIndex != null) {
+                    // Charpente à adopter en tête : la liste reste en haut, sinon elle passerait inaperçue.
+                    if (!scrolledToToday && todayIndex != null && draft == null) {
                         listState.scrollToItem(todayIndex)
                         scrolledToToday = true
                     }
@@ -388,7 +398,8 @@ fun PlanScreen(
                     }
                     weeks.forEachIndexed { i, week ->
                         val target = frameWeeks.firstOrNull { it.weekStart == week.start.toString() }
-                        item(key = "w${week.start}") { WeekHeader(week, weeks.getOrNull(i - 1), maxLoad, today, target) }
+                        val muscu = strengthLine(week, target, strength, settings, today)
+                        item(key = "w${week.start}") { WeekHeader(week, weeks.getOrNull(i - 1), maxLoad, today, target, muscu) }
                         week.days.forEach { day ->
                             item(key = "d${day.date}") {
                                 Text(
@@ -510,10 +521,11 @@ private fun WeekProgress(done: Int, total: Int, caption: String?) {
 }
 /** Semaine : séances, durée, charge prévue en barre (relative à la semaine la plus chargée affichée) et écart à la précédente. */
 @Composable
-private fun WeekHeader(week: PlanView.Week, previous: PlanView.Week?, maxLoad: Int, today: LocalDate, target: FrameWeekEntity? = null) {
+private fun WeekHeader(week: PlanView.Week, previous: PlanView.Week?, maxLoad: Int, today: LocalDate, target: FrameWeekEntity? = null, strength: String? = null) {
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(PlanView.weekLabel(week, today), style = MaterialTheme.typography.titleSmall)
         target?.let { Text("Charpente : ${FrameText.line(it, withReason = false)}" + (it.raceNote?.let { n -> " · $n" } ?: ""), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary) }
+        strength?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = KColors.Force) }
         if (week.load > 0 && maxLoad > 0) {
             val colors = chartColors()
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -528,6 +540,22 @@ private fun WeekHeader(week: PlanView.Week, previous: PlanView.Week?, maxLoad: I
             }
         }
     }
+}
+
+/**
+ * Muscu de la semaine face à la cible ([StrengthTarget]) : faites, encore prévues dans COROS, à placer. Null pour un
+ * athlète sans muscu récente ni prévue, pour une semaine passée, avant la lecture des réglages, et pour une semaine à
+ * venir sans muscu (son plan n'est souvent pas encore écrit : rien ne manque).
+ */
+internal fun strengthLine(week: PlanView.Week, target: FrameWeekEntity?, done: List<StrengthSessionEntity>, settings: Settings?, today: LocalDate): String? {
+    settings ?: return null
+    val end = week.start.plusDays(6)
+    val doneToday = done.any { it.date == today.toString() }
+    val planned = week.days.filter { !it.date.isBefore(today) && !(it.date == today && doneToday) }.sumOf { d -> d.rows.count(PlanRules::strengthRow) }
+    val ahead = week.start.isAfter(today)
+    if (end.isBefore(today) || (planned == 0 && (done.isEmpty() || ahead))) return null
+    val made = done.count { it.date >= week.start.toString() && it.date <= end.toString() }
+    return StrengthTarget.weekLine(StrengthTarget.forWeek(StrengthTarget.preference(settings.strengthPriority, settings.strengthSessions), target), made, planned)
 }
 
 /** Libellé d'une séance de la semaine passée ou déjà faite aujourd'hui (texte et symbole : la couleur n'est jamais seule). */
@@ -561,6 +589,8 @@ private fun SessionCard(
     onAskModify: (() -> Unit)?,
     /** Séance de muscu : puce « Perfs » vers « Mes records » ; null pour les autres sports. */
     onRecords: (() -> Unit)? = null,
+    /** Muscu d'aujourd'hui pas encore faite : puce « Démarrer » vers la séance en salle. */
+    onGym: (() -> Unit)? = null,
     onAdjust: (FuelingTarget) -> Unit,
 ) {
     var open by rememberSaveable(row.isoDate, row.title) { mutableStateOf(false) }
@@ -624,8 +654,9 @@ private fun SessionCard(
                 // Muscu : perfs (meilleure série par nombre de répétitions, 1RM estimé, cible) avant ou après la séance.
                 val chipPerfs = onRecords != null
                 // Pas de puce pour le ravitaillement : son bandeau, juste dessous, s'ouvre déjà au toucher.
-                if (chipWhy || chipModify || chipPerfs) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (chipWhy || chipModify || chipPerfs || onGym != null) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                        onGym?.let { AssistChip(onClick = it, label = { Text("Démarrer") }, modifier = Modifier.heightIn(min = Space.touch)) }
                         if (chipWhy) AssistChip(onClick = { open = true }, label = { Text("Pourquoi") }, modifier = Modifier.heightIn(min = Space.touch))
                         if (chipModify) AssistChip(onClick = { onAskModify?.invoke() }, label = { Text("Modifier") }, modifier = Modifier.heightIn(min = Space.touch))
                         if (chipPerfs) AssistChip(onClick = { onRecords?.invoke() }, label = { Text("Perfs") }, modifier = Modifier.heightIn(min = Space.touch))

@@ -69,6 +69,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.timot.coroscoach.ui.theme.KColors
 import com.timot.coroscoach.ui.theme.Space
+import com.timot.coroscoach.widget.WidgetUpdater
 
 /** Puces d'exercice : les deux de référence, puis les exercices récents. */
 internal fun strengthChips(recent: List<String>): List<String> = (listOf("Squat", "Soulevé de terre") + recent).distinctBy { plainText(it.trim()) }
@@ -271,6 +272,8 @@ fun StrengthSessionScreen(container: AppContainer, onBack: () -> Unit, openRecor
                 refreshKey++
                 NotificationManagerCompat.from(context).cancel(Notifier.debriefId(result.labelId))
                 snack?.show(result.text.lines().first())
+                // Muscu du jour saisie : le widget ne propose plus de la démarrer.
+                runCatchingCancellable { WidgetUpdater.redraw(context) }
             } else {
                 error = result.text
             }

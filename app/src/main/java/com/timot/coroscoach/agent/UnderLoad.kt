@@ -53,7 +53,8 @@ object UnderLoad {
         return statuses.any { s ->
             val start = LocalDate.parse(s.startDate)
             val end = s.endDate?.let(LocalDate::parse)
-                ?: if (AthleteStatus.Kind.of(s.kind) == AthleteStatus.Kind.RETURN) start.plusDays(AthleteStatus.RETURN_DAYS) else today
+                // Dernier jour compris : le 1er jour est J1, comme dans AthleteStatus.active.
+                ?: if (AthleteStatus.Kind.of(s.kind) == AthleteStatus.Kind.RETURN) start.plusDays(AthleteStatus.RETURN_DAYS - 1) else today
             !start.isAfter(weekEnd) && !end.isBefore(weekStart)
         }
     }

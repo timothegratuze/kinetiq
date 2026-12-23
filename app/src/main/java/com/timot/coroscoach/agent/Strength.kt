@@ -338,17 +338,55 @@ object Muscles {
         MuscleGroup.CORE to listOf(
             "crunch", "plank", "sit-up", "sit up", "situp", "leg raise", "knee raise", "russian twist", "abdominal", "abs",
             "core", "hollow", "dead bug", "mountain climber", "v-up", "woodchop", "wood chop", "pallof", "rollout", "roll-out", "flutter", "bicycle",
-            "abdo", "gainage", "planche", "releve de jambes", "elevation de jambes", "elevations de jambes",
+            "abdo", "gainage", "planche", "elevation de jambes", "elevations de jambes",
+            "releve de jambes", "releves de jambes", "releve de genoux", "releves de genoux", "releve de buste", "releves de buste", "releve de bassin", "releves de bassin",
         ),
         // Curl seul en dernier : « Leg Curl » est déjà classé en ischios.
         MuscleGroup.BICEPS to listOf("curl"),
     )
 
-    private fun plain(text: String): String = plainText(text)
+    private fun plain(exercise: String): String = " " + plainText(exercise).replace('_', ' ') + " "
+
+    /** Mot clé lu en début de mot : « chin » n'est pas dans « machine », ni « row » dans « narrow » ou « throw ». */
+    private fun has(name: String, key: String): Boolean {
+        var at = name.indexOf(key)
+        while (at >= 0) {
+            if (at == 0 || key[0] == ' ' || !name[at - 1].isLetter()) return true
+            at = name.indexOf(key, at + 1)
+        }
+        return false
+    }
 
     fun of(exercise: String): MuscleGroup {
-        val name = " " + plain(exercise).replace('_', ' ') + " "
-        return RULES.firstOrNull { (_, keys) -> keys.any { it in name } }?.first ?: MuscleGroup.OTHER
+        val name = plain(exercise)
+        return RULES.firstOrNull { (_, keys) -> keys.any { has(name, it) } }?.first ?: MuscleGroup.OTHER
+    }
+
+    private val COMPOUND = listOf(
+        "squat", "deadlift", "souleve", "trap bar", "trap-bar", "hex bar", "hip thrust", "lunge", "fente", "step-up", "step up",
+        "leg press", "presse", "bench", "developpe", "military", "overhead press", "push press", "shoulder press", "incline press",
+        "decline press", "dip", "row", "tirage", "pulldown", "pull-down", "pull-up", "pull up", "pullup", "traction", "chin-up", "chin up",
+    )
+    private val ISOLATION = listOf("curl", "extension", "raise", "elevation", "fly", "flye", "ecarte", "kickback", "tirage menton", "upright row")
+
+    /** Mouvement à plusieurs articulations (squat, soulevé, développé, tirage…), d'après son nom. */
+    fun compound(exercise: String): Boolean {
+        val name = plain(exercise)
+        return COMPOUND.any { has(name, it) } && ISOLATION.none { has(name, it) }
+    }
+
+    private val BARBELL = listOf("barre", "barbell", "squat", "deadlift", "souleve de terre", "bench press", "developpe couche", "developpe militaire", "hip thrust")
+
+    /** Autre matériel nommé, ou barre au poids différent (trap bar, barre guidée) : pas de calcul de disques. */
+    private val NOT_BARBELL = listOf(
+        "haltere", "dumbbell", "kettlebell", "goblet", "machine", "smith", "guide", "poulie", "cable", "elastique", "trap", "hex",
+        "bulgar", "pistol", "sissy", "hack", "gilet", "barre au front", "barre fixe",
+    )
+
+    /** Exercice à la barre olympique, d'après son nom : les disques de chaque côté peuvent être calculés. */
+    fun barbell(exercise: String): Boolean {
+        val name = plain(exercise)
+        return BARBELL.any { has(name, it) } && NOT_BARBELL.none { has(name, it) }
     }
 
     /** Soulevé de terre complet : conventionnel, sumo ou à la trap bar (les variantes jambes tendues restent aux ischios). */
@@ -363,11 +401,11 @@ object Muscles {
      */
     fun groups(exercise: String): List<MuscleGroup> {
         val group = of(exercise)
-        val name = " " + plain(exercise).replace('_', ' ') + " "
+        val name = plain(exercise)
         val full = when (group) {
-            MuscleGroup.BACK -> DEADLIFT.any { it in name }
+            MuscleGroup.BACK -> DEADLIFT.any { has(name, it) }
             // « Trap bar » seul : nom courant du soulevé de terre à la trap bar.
-            MuscleGroup.OTHER -> TRAP_BAR.any { it in name }
+            MuscleGroup.OTHER -> TRAP_BAR.any { has(name, it) }
             else -> false
         }
         return if (full) listOf(MuscleGroup.POSTERIOR, MuscleGroup.BACK) else listOf(group)
@@ -379,8 +417,9 @@ class StrengthSync(
     private val mcp: CorosMcpClient,
     private val db: CoachDatabase,
 ) {
-    suspend fun enrich(since: String, max: Int = 20): Int {
-        val known = db.strength().ids(StrengthParser.VERSION).toSet()
+    /** [reread] : séances déjà en cache à relire quand même (mesures changées dans COROS). */
+    suspend fun enrich(since: String, max: Int = 20, reread: Set<String> = emptySet()): Int {
+        val known = db.strength().ids(StrengthParser.VERSION).toSet() - reread
         val pending = db.metrics().activitiesSince(since)
             .filter { it.labelId !in known && StrengthParser.isStrength(it) }
             .sortedByDescending { it.date }
@@ -388,11 +427,16 @@ class StrengthSync(
         if (pending.isEmpty()) return 0
         val all = db.strength().all()
         val existing = all.associateBy { it.labelId }
-        // Séances saisies dans l'app ([StrengthEntry]) : reprises par la première séance COROS du même jour.
+        // Séances saisies dans l'app ([StrengthEntry]) : reprises par la première séance COROS du même jour qui n'était pas
+        // déjà finie au début de la séance en salle.
         val manual = all.filter { StrengthEntry.isManual(it.labelId) }.groupBy { it.date }
-        val heirs = pending.groupBy { it.date }.filterKeys { it in manual }.mapValues { (_, list) -> list.minBy { it.labelId }.labelId }
+        val heirs = pending.groupBy { it.date }.mapNotNull { (date, list) ->
+            val started = manual[date]?.mapNotNull { StrengthEntry.startedAt(it.labelId) }?.minOrNull()
+            list.filter { date in manual && !StrengthEntry.endedBefore(it, started) }.minByOrNull { it.labelId }?.let { date to it.labelId }
+        }.toMap()
         val sessions = pending.mapInParallel { activity ->
-            val text = fetchLaps(activity) ?: return@mapInParallel null
+            // Séance pas encore finie sur la montre : séries partielles, relues à la prochaine synchro.
+            val text = fetchLaps(activity)?.takeUnless(LiveActivity::inProgress) ?: return@mapInParallel null
             // Les exercices déclarés au coach pour une séance libre survivent au recalcul.
             val declared = StrengthParser.labels(existing[activity.labelId])
             val labels = if (heirs[activity.date] == activity.labelId) StrengthEntry.merged(declared, manual[activity.date].orEmpty()) else declared

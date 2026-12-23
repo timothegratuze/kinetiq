@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.ExpandLess
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,9 +38,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.timot.coroscoach.ui.theme.KShapes
 import com.timot.coroscoach.ui.theme.NumberStyle
 import com.timot.coroscoach.ui.theme.OverlineStyle
@@ -77,6 +81,22 @@ fun SectionCard(
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) {
     Text(text.uppercase(), style = OverlineStyle, color = color, modifier = modifier.semantics { heading() })
+}
+
+/**
+ * Libellé d'un mot dans une place comptée (onglet, barre du bas, échelle du journal) : avec une grande taille de police,
+ * il rétrécit jusqu'à tenir sur une ligne au lieu d'être coupé (« Courbatur-es »).
+ */
+@Composable
+fun FitLabel(text: String, modifier: Modifier = Modifier, style: TextStyle = LocalTextStyle.current) {
+    Text(
+        text,
+        modifier,
+        style = style,
+        maxLines = 1,
+        softWrap = false,
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+    )
 }
 
 /** Petit libellé au-dessus d'une valeur ou d'un groupe. */

@@ -49,6 +49,9 @@ class FakeCoros {
     /** Arguments de chaque appel d'outil, dans l'ordre. */
     val calls = CopyOnWriteArrayList<Pair<String, JsonObject>>()
     var tools: List<String> = SnapshotSection.entries.map { it.tool }.distinct()
+
+    /** Paramètres de date (yyyyMMdd) annoncés par outil : les dates demandées se lisent alors dans [calls]. */
+    var dates: Map<String, List<String>> = emptyMap()
     var onTool: suspend (name: String, bearer: String?) -> Reply = { _, _ -> Reply.Text("{}") }
     /** Texte de la réponse du coach ; peut ne jamais revenir (IA qui ne répond pas, tâche arrêtée pendant le tour). */
     var onLlm: suspend () -> String = { "Allège la séance du jour." }
@@ -102,7 +105,9 @@ class FakeCoros {
                     tools.forEach { name ->
                         addJsonObject {
                             put("name", name)
-                            putJsonObject("inputSchema") { put("type", "object"); putJsonObject("properties") {} }
+                            putJsonObject("inputSchema") { put("type", "object"); putJsonObject("properties") {
+                                dates[name].orEmpty().forEach { putJsonObject(it) { put("type", "string"); put("description", "yyyyMMdd") } }
+                            } }
                         }
                     }
                 }

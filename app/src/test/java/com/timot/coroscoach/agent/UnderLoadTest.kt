@@ -70,6 +70,10 @@ class UnderLoadTest {
         // Commencée le 20/10 : elle va jusqu'au 10/11 et recouvre les deux premières semaines.
         assertNull(UnderLoad.detect(weeks, listOf(status(AthleteStatus.Kind.RETURN, "2026-10-20")), today))
         assertFalse(UnderLoad.underStatus(LocalDate.of(2026, 11, 16), listOf(status(AthleteStatus.Kind.RETURN, "2026-10-20")), today))
+        // Reprise du lundi 19/10 : 21 jours, finie le dimanche 8/11 ; la semaine du 9/11 n'est plus couverte.
+        val monday = listOf(status(AthleteStatus.Kind.RETURN, "2026-10-19"))
+        assertTrue(UnderLoad.underStatus(LocalDate.of(2026, 11, 2), monday, today))
+        assertFalse(UnderLoad.underStatus(LocalDate.of(2026, 11, 9), monday, today))
     }
 
     @Test

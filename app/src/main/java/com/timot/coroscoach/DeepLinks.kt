@@ -42,6 +42,7 @@ object DeepLinks {
             id > 0 -> "chat/$id"
             intent.getStringExtra(Notifier.EXTRA_DEBRIEF) != null -> debriefRoute(intent.getStringExtra(Notifier.EXTRA_DEBRIEF))
             intent.getStringExtra(Notifier.EXTRA_OPEN_STRENGTH_DATE) != null -> strengthRoute(intent.getStringExtra(Notifier.EXTRA_OPEN_STRENGTH_DATE))
+            intent.getBooleanExtra(Notifier.EXTRA_OPEN_GYM, false) -> "gym"
             intent.getBooleanExtra(Notifier.EXTRA_OPEN_JOURNAL, false) -> "journal"
             intent.getBooleanExtra(Notifier.EXTRA_OPEN_RACES, false) -> "races"
             intent.getBooleanExtra(Notifier.EXTRA_OPEN_SETTINGS, false) -> "settings"
