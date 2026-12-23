@@ -1,0 +1,18 @@
+# Mises à jour proposées une fois par semaine, groupées ; les actions restent épinglées par commit.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      mineures:
+        update-types: [minor, patch]

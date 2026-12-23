@@ -76,6 +76,9 @@ abstract class CoachRunWorker(context: Context, params: WorkerParameters) : Coro
     /** Vrai quand l'athlète a lancé lui-même la tâche (bouton) : ce n'est pas un envoi automatique. */
     protected open val userInitiated: Boolean get() = false
 
+    /** Bilan reporté d'un jour par le plafond de jetons : le reste de la tâche a déjà été fait à son heure. */
+    protected val postponed: Boolean get() = inputData.getBoolean(KEY_POSTPONED, false)
+
     override suspend fun doWork(): Result {
         val log = RunTracker(applicationContext, notificationTitle)
         val container = (applicationContext as CoachApp).container
@@ -86,10 +89,15 @@ abstract class CoachRunWorker(context: Context, params: WorkerParameters) : Coro
             // Keystore indisponible : nouvel essai, pas « clé manquante ».
             return log.error(e, runAttemptCount, MAX_ATTEMPTS - 1)
         }
+        if (!ready && !userInitiated && container.pausedByCap()) {
+            WorkScheduler.tomorrow(applicationContext, mode, container.now())
+            Notifier.showPostponed(applicationContext, notificationTitle)
+            return log.skipped("plafond de jetons du jour atteint, reporté à demain")
+        }
         if (!ready) return log.skipped("clé API, accord « Données envoyées » ou COROS manquant")
         return try {
             val conversationId = container.runner.newConversation(mode, trigger, hiddenTrigger = true)
-            container.runner.run(conversationId)
+            container.runner.run(conversationId, automatic = !userInitiated)
             val reply = container.runner.visibleReply(conversationId)
             if (reply != null) {
                 runCatchingCancellable { onReply(conversationId) }
@@ -109,6 +117,10 @@ abstract class CoachRunWorker(context: Context, params: WorkerParameters) : Coro
 
     /** Réponse obtenue, juste avant la notification. */
     protected open suspend fun onReply(conversationId: Long) {}
+
+    companion object {
+        const val KEY_POSTPONED = "postponed"
+    }
 }
 
 /** Essais d'un tour automatique avant d'abandonner (le premier compris). */
@@ -123,10 +135,13 @@ class WeeklyReviewWorker(context: Context, params: WorkerParameters) : CoachRunW
     override suspend fun doWork(): Result {
         val container = (applicationContext as CoachApp).container
         val s = container.settings.current()
-        if (s.autoExportEnabled) AutoExportWorker.export(applicationContext)
-        runCatchingCancellable { container.db.messages().shrinkToolResults(System.currentTimeMillis() - OLD_TOOL_RESULTS_MS) }
-        // Après l'export : la sauvegarde de la semaine contient encore ce qui va être purgé.
-        runCatchingCancellable { Retention.purge(container.db, s.retentionMonths) }
+        // Report d'un bilan : un second export évincerait un des exports conservés.
+        if (!postponed) {
+            if (s.autoExportEnabled) AutoExportWorker.export(applicationContext)
+            runCatchingCancellable { container.db.messages().shrinkToolResults(System.currentTimeMillis() - OLD_TOOL_RESULTS_MS) }
+            // Après l'export : la sauvegarde de la semaine contient encore ce qui va être purgé.
+            runCatchingCancellable { Retention.purge(container.db, s.retentionMonths) }
+        }
         if (!s.weeklyEnabled) return Result.success()
         // Bilan déjà fait avec le brief du dimanche : ni second appel ni seconde notification.
         if (!manual && runCatchingCancellable { SundayFlow.reviewed(container.db, container.today()) }.getOrDefault(false)) {
@@ -166,7 +181,9 @@ class MonthlyReviewWorker(context: Context, params: WorkerParameters) : CoachRun
     override suspend fun doWork(): Result {
         val scheduled = WorkScheduler.MONTHLY in tags
         val container = (applicationContext as CoachApp).container
-        val covered = scheduled && runCatchingCancellable { coveredByBlock(container) }.getOrDefault(false)
+        // Réglage coupé entre le report et son exécution.
+        if (postponed && !container.settings.current().monthlyEnabled) return RunTracker(applicationContext, notificationTitle).skipped("bilan du mois désactivé")
+        val covered = (scheduled || postponed) && runCatchingCancellable { coveredByBlock(container) }.getOrDefault(false)
         val result = if (covered) RunTracker(applicationContext, notificationTitle).skipped("remplacé par le bilan de fin de bloc") else super.doWork()
         // Lancé à la main (bouton de test) : la planification mensuelle n'est pas touchée.
         if (scheduled) {
@@ -382,6 +399,25 @@ object WorkScheduler {
         WorkManager.getInstance(context).enqueueUniqueWork("${MONTHLY}_${next.toLocalDate().withDayOfMonth(1).toString().take(7)}", ExistingWorkPolicy.KEEP, request)
     }
 
+    /**
+     * Bilan empêché par le plafond de jetons du jour : refait le lendemain matin, comme analyse automatique. Un nom par
+     * jour : un report peut se reporter lui-même. Sans l'étiquette [MONTHLY], il ne touche pas à la planification du mois.
+     */
+    fun tomorrow(context: Context, mode: AgentMode, now: LocalDateTime) {
+        val at = now.toLocalDate().plusDays(1).atTime(POSTPONED_HOUR, 0)
+        val request = (if (mode == AgentMode.MONTHLY) OneTimeWorkRequestBuilder<MonthlyReviewWorker>() else OneTimeWorkRequestBuilder<WeeklyReviewWorker>())
+            .setInputData(workDataOf(CoachRunWorker.KEY_POSTPONED to true))
+            .setInitialDelay(Duration.between(now, at).toMillis(), TimeUnit.MILLISECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES)
+            .setConstraints(network)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(tomorrowName(mode, at.toLocalDate()), ExistingWorkPolicy.KEEP, request)
+    }
+
+    internal fun tomorrowName(mode: AgentMode, day: LocalDate) = "postponed_${mode.kind}_$day"
+
+    const val POSTPONED_HOUR = 9
+
     fun runNowName(mode: AgentMode) = "run_now_${mode.kind}"
 
     /**
@@ -399,7 +435,12 @@ object WorkScheduler {
 }
 
 object Notifier {
+    /** Messages du coach et rappels : l'identifiant d'origine, dont l'athlète a pu régler le son. */
     const val CHANNEL = "coach"
+
+    /** Pannes et connexions à rétablir ; tâche en cours (sans son). */
+    const val CHANNEL_PROBLEMS = "problems"
+    const val CHANNEL_PROGRESS = "progress"
     const val EXTRA_CONVERSATION = "conversation_id"
     const val EXTRA_OPEN_JOURNAL = "open_journal"
 
@@ -417,6 +458,7 @@ object Notifier {
 
     /** Commutation jambes proposée le soir (celle du matin prend la place du check-in). */
     const val LEG_SWITCH_ID = 1011
+    const val AI_PAUSED_ID = 1050
     const val EXTRA_OPEN_WEEK = "open_week"
     const val EXTRA_OPEN_SETTINGS = "open_settings"
     const val EXTRA_AGENDA_DRAFT = "agenda_draft"
@@ -444,7 +486,11 @@ object Notifier {
             context.getString(R.string.channel_coach),
             NotificationManager.IMPORTANCE_DEFAULT,
         ).apply { description = context.getString(R.string.channel_coach_desc) }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val problems = NotificationChannel(CHANNEL_PROBLEMS, context.getString(R.string.channel_problems), NotificationManager.IMPORTANCE_DEFAULT)
+            .apply { description = context.getString(R.string.channel_problems_desc) }
+        val progress = NotificationChannel(CHANNEL_PROGRESS, context.getString(R.string.channel_progress), NotificationManager.IMPORTANCE_LOW)
+            .apply { description = context.getString(R.string.channel_progress_desc) }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(channel, problems, progress))
     }
 
     fun show(
@@ -542,11 +588,15 @@ object Notifier {
         post(context, id, builder)
     }
 
+    /** Carte encore à valider : la vérification avant l'envoi n'est pas finie, rien n'est parti. */
+    private val NOT_SENT_YET = "Séance pas encore envoyée" to "Vérification en cours. Ouvre l'app pour voir le résultat."
+
     fun showLegSwitchResult(context: Context, status: String?, id: Int) {
         val (title, text) = when (status) {
             ActionStatus.EXECUTED -> "Séance créée dans COROS" to "Synchronise la montre, puis supprime l'ancienne séance dans l'app COROS."
             ActionStatus.REJECTED -> "Séance gardée telle quelle" to "Rien n'a changé dans COROS."
-            ActionStatus.FAILED -> "Écriture refusée par COROS" to "Ouvre l'app pour voir la raison."
+            ActionStatus.PENDING -> NOT_SENT_YET
+            ActionStatus.FAILED -> "Séance non créée dans COROS" to "Ouvre l'app pour voir la raison."
             else -> "Séance en cours d'envoi" to "Le résultat s'affiche dans l'app."
         }
         val builder = NotificationCompat.Builder(context, CHANNEL)
@@ -562,7 +612,8 @@ object Notifier {
         val (title, text) = when (status) {
             ActionStatus.EXECUTED -> "Séance allégée dans COROS" to "Synchronise la montre, puis supprime l'ancienne séance dans l'app COROS."
             ActionStatus.REJECTED -> "Séance gardée telle quelle" to "Rien n'a changé dans COROS."
-            ActionStatus.FAILED -> "Allègement refusé par COROS" to "Ouvre l'app pour voir la raison."
+            ActionStatus.PENDING -> NOT_SENT_YET
+            ActionStatus.FAILED -> "Allègement non appliqué" to "Ouvre l'app pour voir la raison."
             else -> "Allègement en cours d'envoi" to "Le résultat s'affiche dans l'app."
         }
         val builder = NotificationCompat.Builder(context, CHANNEL)
@@ -835,9 +886,9 @@ object Notifier {
      * COROS déconnecté (session révoquée, jeton refusé) : les tâches de fond s'arrêtent en silence, donc une
      * notification par jour au plus, qui ouvre les réglages.
      */
-    /** Notification d'une tâche en premier plan (type dataSync dès Android 10) : même canal et même icône pour toutes. */
+    /** Notification d'une tâche en premier plan (type dataSync dès Android 10) : même canal (silencieux) et même icône pour toutes. */
     fun foreground(context: Context, id: Int, title: String, text: String? = null, silent: Boolean = false, ongoing: Boolean = false): ForegroundInfo {
-        val notification = NotificationCompat.Builder(context, CHANNEL)
+        val notification = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_stat_coach)
             .setContentTitle(title)
             .apply { text?.let { setContentText(it) } }
@@ -851,6 +902,20 @@ object Notifier {
         }
     }
 
+    /** Bilan ([task]) empêché par le plafond de jetons du jour, refait le lendemain matin. */
+    fun showPostponed(context: Context, task: String) {
+        val text = "Plafond de jetons du jour atteint : nouvel essai demain à ${WorkScheduler.POSTPONED_HOUR} h."
+        val open = DeepLinks.intent(context).putExtra(EXTRA_OPEN_SETTINGS, true)
+        post(context, AI_PAUSED_ID, base(context, "$task reporté", text, "$text Le plafond se règle dans Réglages › Modèles IA.", activityIntent(context, open, AI_PAUSED_ID), CHANNEL_PROBLEMS))
+    }
+
+    /** Dimanche 22 h, plafond de jetons atteint : la semaine n'est pas partie, l'athlète peut l'envoyer lui-même. */
+    fun showWeekNotSent(context: Context) {
+        val text = "Plafond de jetons du jour atteint : la semaine prochaine n'est pas partie au coach. Touche pour l'envoyer."
+        val open = DeepLinks.intent(context).putExtra(EXTRA_OPEN_WEEK, true)
+        post(context, WEEK_BRIEF_ID, base(context, "Semaine non envoyée", text, text, activityIntent(context, open, WEEK_BRIEF_ID)))
+    }
+
     fun showCorosDisconnected(context: Context) {
         val memo = context.getSharedPreferences("notification_memo", Context.MODE_PRIVATE)
         val today = java.time.LocalDate.now().toString()
@@ -858,27 +923,28 @@ object Notifier {
         memo.edit().putString("coros_disconnected", today).apply()
         val text = "Check-in, débriefs et plan sont en pause. Reconnecte COROS dans Réglages."
         val open = DeepLinks.intent(context).putExtra(EXTRA_OPEN_SETTINGS, true)
-        post(context, COROS_DISCONNECTED_ID, base(context, "COROS déconnecté", text, text, activityIntent(context, open, COROS_DISCONNECTED_ID)))
+        post(context, COROS_DISCONNECTED_ID, base(context, "COROS déconnecté", text, text, activityIntent(context, open, COROS_DISCONNECTED_ID), CHANNEL_PROBLEMS))
     }
 
     /** Tâche automatique du coach abandonnée après plusieurs essais : l'athlète le sait, avec la cause. */
     /** Tâche sans IA (check-in) qui n'a pas pu lire COROS après ses nouveaux essais. */
     fun showCorosUnavailable(context: Context, task: String, cause: String) {
         val text = "COROS ne répond pas (${cause.take(140)}). Rien n'a été conclu sur ta nuit."
-        post(context, FAILURE_ID, base(context, "$task impossible", text, "$text\nRéessaie plus tard depuis l'app.", activityIntent(context, DeepLinks.intent(context), FAILURE_ID)))
+        post(context, FAILURE_ID, base(context, "$task impossible", text, "$text\nRéessaie plus tard depuis l'app.", activityIntent(context, DeepLinks.intent(context), FAILURE_ID), CHANNEL_PROBLEMS))
     }
 
     fun showFailure(context: Context, task: String, reason: String) {
         val text = "Le coach n'a pas pu répondre : ${reason.take(160)}"
         val open = DeepLinks.intent(context)
-        post(context, FAILURE_ID, base(context, "$task indisponible", text, "$text\nTu peux lui poser la question depuis l'app.", activityIntent(context, open, FAILURE_ID)))
+        post(context, FAILURE_ID, base(context, "$task indisponible", text, "$text\nTu peux lui poser la question depuis l'app.", activityIntent(context, open, FAILURE_ID), CHANNEL_PROBLEMS))
     }
 
     /** Séance enregistrée sans analyse IA (choix de l'athlète, pas de clé API, ou coach indisponible : [failure]). */
-    fun showDebriefLocal(context: Context, debrief: ActivityDebriefEntity, rpe: Int?, missingKey: Boolean, failure: String? = null) {
+    fun showDebriefLocal(context: Context, debrief: ActivityDebriefEntity, rpe: Int?, missingKey: Boolean, failure: String? = null, capped: Boolean = false) {
         val open = DeepLinks.intent(context).putExtra(EXTRA_DEBRIEF, debrief.labelId)
         val text = when {
             missingKey -> "Débrief du coach indisponible : vérifie la clé API et « Données envoyées » dans les Réglages."
+            capped -> "Plafond de jetons du jour atteint : pas d'analyse automatique. Touche pour la demander."
             failure != null -> "Débrief du coach indisponible (${failure.take(120)}) : nouvel essai plus tard."
             else -> debrief.stats + (rpe?.let { " · RPE $it/10" } ?: "")
         }
@@ -919,8 +985,8 @@ object Notifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    private fun base(context: Context, title: String, text: String, bigText: String, contentIntent: PendingIntent) =
-        NotificationCompat.Builder(context, CHANNEL)
+    private fun base(context: Context, title: String, text: String, bigText: String, contentIntent: PendingIntent, channel: String = CHANNEL) =
+        NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_stat_coach)
             .setContentTitle(title)
             .setContentText(text)

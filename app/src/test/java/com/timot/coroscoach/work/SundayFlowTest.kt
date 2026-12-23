@@ -171,4 +171,20 @@ class SundayFlowTest {
 
     private fun weekly(vararg input: Pair<String, Any?>) =
         androidx.work.testing.TestListenableWorkerBuilder<WeeklyReviewWorker>(app).setInputData(androidx.work.workDataOf(*input)).build()
+
+    @Test
+    fun `22 h le dimanche - plafond de jetons atteint, semaine non envoyee et l'athlete prevenu`() = runBlocking {
+        app.connectCoros()
+        container.secure.put(SecureStore.LLM_API_KEY, "AIza-test")
+        container.settings.update { it.copy(aiDailyCap = 1_000) }
+        frame()
+        db.aiUsage().add(container.today().toString(), "m", prompt = 2_000, cached = 0, output = 0, automatic = true)
+        val next = start.plusWeeks(1)
+        val sent = SundayFlow.sendIfPending(app, container, next.minusDays(1), beforeLlm = {})
+        assertTrue(sent!!, sent.endsWith("non envoyée : plafond de jetons du jour atteint"))
+        assertNull(SundayFlow.week(db, next)!!.second.briefSentAt)
+        val titles = app.getSystemService(NotificationManager::class.java).activeNotifications.map { it.notification.extras.getString("android.title") }
+        assertTrue(titles.toString(), "Semaine non envoyée" in titles)
+        assertEquals(0, app.coros.count("llm"))
+    }
 }

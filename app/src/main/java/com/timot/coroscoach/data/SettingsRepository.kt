@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import kotlinx.coroutines.flow.Flow
@@ -78,6 +79,8 @@ data class Settings(
     val aiConsent: Boolean = false,
     /** Analyses du coach en tâche de fond (check-in, débrief, bilans, semaine, briefing) : à activer explicitement. */
     val autoAi: Boolean = false,
+    /** Jetons par jour des analyses automatiques, au-delà desquels elles s'arrêtent jusqu'au lendemain ; 0 = sans plafond ([AiUsage]). */
+    val aiDailyCap: Long = AiUsage.DEFAULT_CAP,
     /** Heure habituelle de début des séances, en semaine et le week-end. */
     val keySlotWeekdayHour: Int = 18,
     val keySlotWeekendHour: Int = 9,
@@ -170,6 +173,7 @@ class SettingsRepository(context: Context) {
             prefs[K.showTechDetails] = s.showTechDetails
             prefs[K.aiConsent] = s.aiConsent
             prefs[K.autoAi] = s.autoAi
+            prefs[K.aiDailyCap] = s.aiDailyCap
             prefs[K.keySlotWeekdayHour] = s.keySlotWeekdayHour
             prefs[K.keySlotWeekendHour] = s.keySlotWeekendHour
             prefs[K.strengthPriority] = s.strengthPriority
@@ -226,6 +230,7 @@ class SettingsRepository(context: Context) {
             showTechDetails = this[K.showTechDetails] ?: d.showTechDetails,
             aiConsent = this[K.aiConsent] ?: d.aiConsent,
             autoAi = this[K.autoAi] ?: d.autoAi,
+            aiDailyCap = this[K.aiDailyCap] ?: d.aiDailyCap,
             keySlotWeekdayHour = this[K.keySlotWeekdayHour] ?: d.keySlotWeekdayHour,
             keySlotWeekendHour = this[K.keySlotWeekendHour] ?: d.keySlotWeekendHour,
             strengthPriority = this[K.strengthPriority] ?: d.strengthPriority,
@@ -280,6 +285,7 @@ class SettingsRepository(context: Context) {
         val showTechDetails = booleanPreferencesKey("show_tech_details")
         val aiConsent = booleanPreferencesKey("ai_consent")
         val autoAi = booleanPreferencesKey("auto_ai")
+        val aiDailyCap = longPreferencesKey("ai_daily_cap")
         val keySlotWeekdayHour = intPreferencesKey("key_slot_weekday_hour")
         val keySlotWeekendHour = intPreferencesKey("key_slot_weekend_hour")
         val strengthPriority = stringPreferencesKey("strength_priority")

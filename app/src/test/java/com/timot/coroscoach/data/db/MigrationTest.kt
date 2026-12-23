@@ -89,6 +89,12 @@ class MigrationTest {
     fun `migration 22 vers la version courante conserve profil et discussions`() = runBlocking { checkMigrationFrom(22) }
 
     @Test
+    fun `migration 33 vers la version courante conserve profil et discussions`() = runBlocking { checkMigrationFrom(33) }
+
+    @Test
+    fun `migration 34 vers la version courante conserve profil et discussions`() = runBlocking { checkMigrationFrom(34) }
+
+    @Test
     fun `migration 33 vers 34, activites sans startEpochSec`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val file = context.getDatabasePath(TEST_DB).apply { parentFile?.mkdirs(); delete() }

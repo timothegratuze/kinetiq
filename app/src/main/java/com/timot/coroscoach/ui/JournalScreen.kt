@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -55,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalContext
@@ -349,13 +351,15 @@ internal object JournalDraft {
 /** Une échelle 1-5 : libellé à gauche, cinq puces à droite (48 dp de haut) ; retoucher la valeur choisie l'efface. */
 @Composable
 private fun ScaleRow(label: String, value: Int?, onChange: (Int?) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         (1..5).forEach { n ->
             val selected = value == n
             Box(
                 Modifier.size(48.dp)
-                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onChange(if (selected) null else n) }),
+                    .selectable(selected = selected, role = Role.RadioButton, onClick = { onChange(if (selected) null else n) })
+                    // Lu seul par TalkBack : « 3 » ne dit pas de quelle échelle il s'agit.
+                    .semantics { contentDescription = "$label : $n sur 5" },
                 contentAlignment = Alignment.Center,
             ) {
                 Box(
@@ -366,6 +370,7 @@ private fun ScaleRow(label: String, value: Int?, onChange: (Int?) -> Unit) {
                 ) {
                     Text(
                         "$n",
+                        modifier = Modifier.clearAndSetSemantics {},
                         style = MaterialTheme.typography.labelLarge,
                         color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
                     )

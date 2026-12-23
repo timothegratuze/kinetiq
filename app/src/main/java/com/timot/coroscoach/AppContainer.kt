@@ -23,6 +23,9 @@ import com.timot.coroscoach.agent.StrengthLabeler
 import com.timot.coroscoach.agent.StrengthSync
 import com.timot.coroscoach.auth.CorosAuth
 import com.timot.coroscoach.data.BackupManager
+import com.timot.coroscoach.data.AiUsage
+import com.timot.coroscoach.data.AutomaticAi
+import com.timot.coroscoach.data.ModelAliases
 import com.timot.coroscoach.data.SecureStore
 import com.timot.coroscoach.data.SettingsRepository
 import com.timot.coroscoach.data.SyncMemo
@@ -53,6 +56,7 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
@@ -72,7 +76,7 @@ class AppContainer(
     context: Context,
     val secure: SecureStore = SecureStore(context),
     engine: HttpClientEngine? = null,
-    val clock: Clock = Clock.systemDefaultZone(),
+    val clock: Clock = LiveZoneClock,
     corosRetryDelayMs: (Throwable) -> Long = { CorosMcpClient.defaultRetryDelayMs(it) },
 ) {
     private val appContext = context.applicationContext
@@ -130,7 +134,16 @@ class AppContainer(
             fallbackModels = ModelSet(light = s.fallbackLightModel, main = s.fallbackModel, deep = s.fallbackPlanModel),
             consent = s.aiConsent,
         )
+    }, onUsage = { model, r ->
+        db.aiUsage().add(
+            today().toString(), model,
+            prompt = r.promptTokens?.toLong() ?: 0, cached = r.cachedTokens?.toLong() ?: 0, output = r.outputTokens?.toLong() ?: 0,
+            automatic = currentCoroutineContext()[AutomaticAi] != null,
+        )
     })
+    /** Modèles réels derrière les alias « -latest », pour chiffrer la consommation. */
+    val modelAliases = ModelAliases(context) { llm.servedModel(it) }
+
     /** Dernière récup COROS lue (accueil). */
     val readings = TodayReadings.of(context.applicationContext)
     val snapshot = ContextSnapshot(mcp, db, onRefresh = { sections ->
@@ -199,11 +212,21 @@ class AppContainer(
 
     /**
      * Le coach peut-il être appelé ? Clé IA présente et envoi des données accepté (« Données envoyées ») ; en tâche de
-     * fond ([background]), il faut aussi que les analyses automatiques aient été activées.
+     * fond ([background]), il faut aussi que les analyses automatiques aient été activées et que le plafond de jetons du
+     * jour ne soit pas atteint ([aiCapReached]).
      */
     suspend fun aiAllowed(background: Boolean): Boolean {
         if (!secure.has(SecureStore.LLM_API_KEY).first()) return false
         val s = settings.current()
-        return s.aiConsent && (!background || s.autoAi)
+        if (!s.aiConsent || !background) return s.aiConsent
+        if (!s.autoAi) return false
+        return !aiCapReached()
     }
+
+    /** Seul le plafond du jour empêche une analyse automatique : elle est à reporter, pas à abandonner. */
+    suspend fun pausedByCap(): Boolean = aiAllowed(background = false) && settings.current().autoAi && aiCapReached()
+
+    /** Plafond du jour atteint par les seules analyses automatiques : ce que l'athlète demande n'y compte pas. */
+    suspend fun aiCapReached(): Boolean =
+        AiUsage.reached(db.aiUsage().automaticOn(today().toString()), settings.current().aiDailyCap)
 }

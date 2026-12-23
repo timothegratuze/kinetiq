@@ -914,7 +914,29 @@ class CoachAgent(
         return localTools.applied(name, result) to result
     }
 
+    /**
+     * Séance validée longtemps après sa proposition : rejouée dans le correcteur sur le calendrier du moment. Renvoie ce
+     * qui empêche l'envoi, ou null. Une date passée bloque toujours, quel que soit l'âge de la carte.
+     */
+    suspend fun staleReason(action: PendingActionEntity): String? {
+        if (!PlanRules.dated(action.toolName)) return null
+        val args = runCatchingCancellable { json.parseToJsonElement(action.argumentsJson).jsonObject }.getOrNull() ?: return null
+        val now = clock()
+        val today = now.toLocalDate()
+        val date = PlanRules.parse(action.toolName, args, null)?.date ?: return null
+        if (date.isBefore(today)) return "La date de cette séance est passée ($date)."
+        if (now.toInstant().toEpochMilli() - action.createdAt < RECHECK_AFTER_MS) return null
+        val guard = PlanGuard(db, coros, today)
+        val violations = runCatchingCancellable { guard.review(action.conversationId, action.toolName, args, action.replacesIdInPlan, self = action.id) }.getOrNull()
+        // Pas d'envoi sur une vérification qui n'a pas eu lieu : l'écriture passerait par le même COROS en panne.
+        if (violations == null || !guard.scheduleRead) return "Calendrier COROS illisible pour le moment : cette proposition ancienne n'a pas pu être revérifiée."
+        return violations.filter { it.level == PlanRules.Level.HARD }.joinToString(" ") { it.text }.ifEmpty { null }
+    }
+
     private companion object {
+        /** Âge d'une proposition au-delà duquel le calendrier et les séances faites ont pu changer. */
+        const val RECHECK_AFTER_MS = 6 * 60 * 60_000L
+
         /** idInPlan de la séance remplacée, dans le champ `remplace` du résumé. */
         val REPLACED_ID = Regex("""idInPlan\D{0,3}(\d+)""", RegexOption.IGNORE_CASE)
 

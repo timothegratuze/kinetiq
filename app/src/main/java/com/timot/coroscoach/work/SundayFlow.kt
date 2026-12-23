@@ -107,9 +107,10 @@ object SundayFlow {
         if (!container.settings.current().weeklyEnabled) return null
         val (_, week) = week(container.db, start) ?: return null
         if (week.reviewConversationId != null) return null
+        if (container.pausedByCap()) return "bilan hebdo : plafond de jetons du jour atteint"
         if (!container.isReady(background = true)) return "bilan hebdo : clé API, accord « Données envoyées » ou COROS manquant"
         val id = container.runner.newConversation(AgentMode.WEEKLY, Prompts.WEEKLY_TRIGGER, hiddenTrigger = true)
-        container.runner.run(id)
+        container.runner.run(id, automatic = true)
         if (container.runner.visibleReply(id) == null) {
             val reason = container.runner.lastError(id) ?: "aucune réponse du coach"
             container.runner.discardIfEmpty(id)
@@ -171,7 +172,7 @@ object SundayFlow {
             container.db.frames().markBriefSent(week.frameId, week.weekStart, System.currentTimeMillis(), id)
             id to text
         }
-        if (wait) container.runner.run(conversationId, text) else container.runner.launch(conversationId, text)
+        if (wait) container.runner.run(conversationId, text, automatic = true) else container.runner.launch(conversationId, text)
         return conversationId
     }
 
@@ -182,6 +183,10 @@ object SundayFlow {
         val (_, week) = week(container.db, start) ?: return null
         if (week.briefSentAt != null) return null
         // Envoi sans relecture : seulement si les analyses automatiques ont été activées (« Données envoyées »).
+        if (container.pausedByCap()) {
+            Notifier.showWeekNotSent(context)
+            return "semaine du ${start.format(SHORT)} non envoyée : plafond de jetons du jour atteint"
+        }
         if (!container.aiAllowed(background = true)) return "semaine du ${start.format(SHORT)} non envoyée : analyses automatiques désactivées"
         // Passage en premier plan refusé (Android 12+, appli en arrière-plan) : l'envoi part quand même.
         runCatchingCancellable { beforeLlm() }

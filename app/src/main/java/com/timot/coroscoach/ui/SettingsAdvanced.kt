@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.timot.coroscoach.data.BackupManager
 import com.timot.coroscoach.data.PrivateExports
 import com.timot.coroscoach.data.SecureStore
 import com.timot.coroscoach.data.Settings
@@ -39,11 +40,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Sous-page « Modèles IA » : modèles Gemini, réflexion, secours MiMo. */
+/** Sous-page « Modèles IA » : modèles Gemini, réflexion, secours MiMo, consommation et plafond. */
 @Composable
 internal fun ModelSettings(st: SettingsState) {
     GeminiModelsSection(st)
     FallbackSection(st)
+    AiUsageSection(st)
 }
 
 /** Modèles Gemini : adresse et modèles par tâche, réflexion ; un seul bouton enregistre tous les champs modèles. */
@@ -272,7 +274,7 @@ internal fun BackupSettings(st: SettingsState) {
         container.appScope.launch {
             backupStatus = runCatchingCancellable {
                 val text = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: error("fichier illisible")
+                    context.contentResolver.openInputStream(uri)?.use { BackupManager.read(it) } ?: error("fichier illisible")
                 }
                 val report = container.backup.import(text)
                 WorkScheduler.apply(context, container.settings.current(), replace = true)

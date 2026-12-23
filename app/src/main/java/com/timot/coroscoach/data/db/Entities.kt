@@ -643,3 +643,22 @@ data class FrameWeekEntity(
     val effectiveLongRunMin: Int get() = adjustedLongRunMin ?: longRunMaxMin
     val adjusted: Boolean get() = adjustmentReason != null
 }
+
+/**
+ * Consommation d'IA d'un jour pour un modèle : jetons annoncés par le fournisseur ([promptTokens] comprend
+ * [cachedTokens]). Un appel sans décompte n'ajoute qu'à [calls].
+ */
+@Entity(tableName = "ai_usage", primaryKeys = ["day", "model"])
+data class AiUsageEntity(
+    /** Jour ISO. */
+    val day: String,
+    val model: String,
+    val calls: Int = 0,
+    val promptTokens: Long = 0,
+    val cachedTokens: Long = 0,
+    val outputTokens: Long = 0,
+    /** Part (entrée + sortie) des analyses lancées par l'app, seule comptée dans le plafond du jour. */
+    val automaticTokens: Long = 0,
+) {
+    val tokens: Long get() = promptTokens + outputTokens
+}
