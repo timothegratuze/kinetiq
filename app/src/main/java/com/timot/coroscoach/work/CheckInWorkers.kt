@@ -510,7 +510,8 @@ object CheckInFlow {
         // Coach non appelable en tâche de fond (clé, accord d'envoi ou analyses automatiques) : les signaux seuls.
         if (!container.aiAllowed(background = true)) {
             container.db.dailyChecks().upsert(check.copy(status = DailyCheckStatus.LOCAL))
-            Notifier.showSignals(context, check, reasons, load, weather = container.weatherTool.today())
+            val capped = "plafond de jetons du jour atteint, tu peux demander au coach dans l'app".takeIf { container.pausedByCap() }
+            Notifier.showSignals(context, check, reasons, load, failure = capped, weather = container.weatherTool.today())
             return
         }
         if (attempt >= BackgroundTurn.MAX_ATTEMPTS) {
@@ -556,7 +557,7 @@ object CheckInFlow {
         val conversationId = container.runner.newConversation(AgentMode.CHECKIN, trigger, hiddenTrigger = true)
         started(conversationId)
         container.db.dailyChecks().upsert(check.copy(status = DailyCheckStatus.COACH, conversationId = conversationId))
-        container.runner.run(conversationId)
+        container.runner.run(conversationId, automatic = true)
         val reply = container.runner.visibleReply(conversationId)
         if (reply != null) {
             showCoachReply(context, container, conversationId, reply)

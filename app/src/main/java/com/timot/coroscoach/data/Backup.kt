@@ -105,6 +105,23 @@ class BackupManager(
 ) {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
 
+    companion object {
+        /** Bien au-dessus d'un export complet ; un fichier plus gros n'est pas une sauvegarde et épuiserait la mémoire. */
+        const val MAX_BYTES = 64 * 1024 * 1024
+
+        fun read(input: java.io.InputStream, max: Int = MAX_BYTES): String {
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                require(out.size() + n <= max) { "fichier trop volumineux (plus de ${max / (1024 * 1024)} Mo)" }
+                out.write(buffer, 0, n)
+            }
+            return out.toByteArray().toString(Charsets.UTF_8)
+        }
+    }
+
     /** Une seule transaction de lecture : une tâche qui écrit pendant l'export ne rend pas l'instantané incohérent. */
     suspend fun export(includeConversations: Boolean, now: LocalDateTime = LocalDateTime.now()): String {
         val backup = db.withTransaction { snapshot(includeConversations, now) }

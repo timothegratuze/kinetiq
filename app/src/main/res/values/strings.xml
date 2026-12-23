@@ -2,7 +2,11 @@
 <resources>
     <string name="app_name">KINÉTIQ</string>
     <string name="channel_coach">Coach</string>
-    <string name="channel_coach_desc">Check-ins matinaux et bilans hebdo</string>
+    <string name="channel_coach_desc">Check-ins, débriefs, bilans et rappels</string>
+    <string name="channel_problems">Problèmes</string>
+    <string name="channel_problems_desc">COROS déconnecté, coach indisponible</string>
+    <string name="channel_progress">Tâches en cours</string>
+    <string name="channel_progress_desc">Analyse en cours, sans son</string>
     <string name="widget_name">KINÉTIQ — séance du jour</string>
     <string name="widget_description">Séance du jour, récupération et prochaine course.</string>
 </resources>

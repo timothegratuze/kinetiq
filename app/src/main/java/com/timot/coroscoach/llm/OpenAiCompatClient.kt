@@ -299,7 +299,11 @@ class OpenAiCompatClient(private val http: HttpClient) {
             rawToolCalls = normalized?.takeIf { it.isNotEmpty() },
             promptTokens = int(usage, "prompt_tokens"),
             cachedTokens = cached,
-            outputTokens = int(usage, "completion_tokens"),
+            // Réflexion parfois comptée dans le seul total : elle est facturée comme de la sortie.
+            outputTokens = listOfNotNull(
+                int(usage, "completion_tokens"),
+                int(usage, "total_tokens")?.let { total -> int(usage, "prompt_tokens")?.let { total - it } },
+            ).maxOrNull(),
             finishReason = (choice["finish_reason"] as? JsonPrimitive)?.contentOrNull,
             reasoning = (message["reasoning_content"] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() },
             model = (root["model"] as? JsonPrimitive)?.contentOrNull?.removePrefix("models/")?.takeIf { it.isNotBlank() },

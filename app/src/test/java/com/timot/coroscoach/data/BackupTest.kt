@@ -138,4 +138,15 @@ class BackupTest {
         assertTrue(error.exceptionOrNull()?.message!!.contains("pas une sauvegarde"))
         db.close()
     }
+
+    @Test
+    fun `import - fichier trop volumineux refuse avant lecture complete`() {
+        assertEquals("héé", BackupManager.read("héé".byteInputStream(), max = 5))
+        try {
+            BackupManager.read("abcdef".byteInputStream(), max = 5)
+            org.junit.Assert.fail("attendu : refus")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("trop volumineux"))
+        }
+    }
 }

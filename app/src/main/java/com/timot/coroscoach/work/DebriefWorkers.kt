@@ -320,7 +320,7 @@ object DebriefFlow {
         if (!analyze || !allowed) {
             container.db.debriefs().upsert(debrief.copy(status = DebriefStatus.LOCAL))
             // Rappel de configuration seulement s'il manque la clé ou l'accord ; analyses automatiques coupées = choix.
-            Notifier.showDebriefLocal(context, debrief, rpe, missingKey = analyze && !container.aiAllowed(background = false))
+            Notifier.showDebriefLocal(context, debrief, rpe, missingKey = analyze && !container.aiAllowed(background = false), capped = analyze && !asked && container.pausedByCap())
             return
         }
         if (attempt >= BackgroundTurn.MAX_ATTEMPTS) {
@@ -338,7 +338,7 @@ object DebriefFlow {
                 container.db.debriefs().get(labelId)?.let { container.db.debriefs().upsert(it.copy(status = debrief.status, conversationId = null)) }
             },
         ) {
-            coachTurn(context, container, debrief, rpe) { conversationId = it }
+            coachTurn(context, container, debrief, rpe, automatic = !asked) { conversationId = it }
         }
     }
 
@@ -430,13 +430,14 @@ object DebriefFlow {
         container: AppContainer,
         debrief: ActivityDebriefEntity,
         rpe: Int?,
+        automatic: Boolean,
         started: (conversationId: Long) -> Unit,
     ) {
         val labelId = debrief.labelId
         val race = container.db.races().on(debrief.date)?.takeIf { it.debriefLabelId == null || it.debriefLabelId == labelId }
         val conversationId = openCoach(container, debrief, rpe)
         started(conversationId)
-        container.runner.run(conversationId)
+        container.runner.run(conversationId, automatic = automatic)
         val reply = container.runner.visibleReply(conversationId)
         if (reply != null) {
             val summary = reply.lineSequence().map { it.trim().trim('*', '#', ' ') }.firstOrNull { it.isNotBlank() } ?: reply

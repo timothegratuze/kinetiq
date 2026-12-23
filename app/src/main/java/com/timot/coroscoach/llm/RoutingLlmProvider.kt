@@ -40,6 +40,8 @@ class RoutingLlmProvider(
     private val config: suspend () -> RoutingConfig,
     private val clock: () -> Long = System::currentTimeMillis,
     private val deepTimeoutMs: Long = DEEP_TIMEOUT_MS,
+    /** Après chaque réponse reçue : modèle servi et jetons, pour le suivi de consommation. Un échec ne perd pas la réponse. */
+    private val onUsage: suspend (model: String, response: LlmResponse) -> Unit = { _, _ -> },
 ) : LlmProvider {
 
     private val _block = MutableStateFlow<PrimaryBlock?>(null)
@@ -62,6 +64,7 @@ class RoutingLlmProvider(
             val main = c.primaryModels.main
             try {
                 return client.chat(primary, model, messages, tools, toolChoice, reasoningEffort, timeoutMs = timeoutFor(tier))
+                    .also { track(model, it) }
                     .copy(servedBy = "${primary.name} · $model")
             } catch (e: LlmException) {
                 if (model == main) {
@@ -71,6 +74,7 @@ class RoutingLlmProvider(
                     // le modèle principal du même fournisseur prend le relais, sans bloquer le fournisseur.
                     try {
                         return client.chat(primary, main, messages, tools, toolChoice, reasoningEffort)
+                            .also { track(main, it) }
                             .copy(servedBy = "${primary.name} · $main (repli : $model a échoué)")
                     } catch (e2: LlmException) {
                         // Le modèle principal échoue aussi : même traitement qu'un appel direct (quota ou panne → secours).
@@ -85,7 +89,13 @@ class RoutingLlmProvider(
         }
         val model = c.fallbackModels.forTier(tier)
         return client.chat(fallback, model, messages, tools, toolChoice, reasoningEffort, timeoutMs = timeoutFor(tier))
+            .also { track(model, it) }
             .copy(servedBy = "${fallback.name} · $model (secours)", fallback = true)
+    }
+
+    /** Le modèle déclaré par la réponse (cible d'un alias) prime sur le nom demandé : son prix est connu. */
+    private suspend fun track(requested: String, response: LlmResponse) {
+        runCatchingCancellable { onUsage(response.model ?: requested, response) }
     }
 
     /**
@@ -123,6 +133,13 @@ class RoutingLlmProvider(
         val endpoint = (if (useFallback) c.fallback else c.primary) ?: throw LlmException("Clé API manquante")
         return client.listModels(endpoint)
     }
+
+    /** Cible d'un alias du fournisseur principal ; null si inconnue. Appel minimal, sans donnée de l'athlète. */
+    suspend fun servedModel(alias: String): String? = runCatchingCancellable {
+        // Lecture des clés comprise : un Keystore indisponible ne doit pas fermer l'écran de consommation.
+        val c = config()
+        if (c.consent) c.primary?.let { client.geminiModelVersion(it, alias) } else null
+    }.getOrNull()
 
     /** Résultat d'un appel d'essai : durée et modèle réellement servi (cible d'un alias). */
     data class Probe(val ms: Long, val servedModel: String?)

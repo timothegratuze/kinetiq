@@ -107,7 +107,11 @@ object RaceFlow {
         val hasKey = container.aiAllowed(background = true)
         var failed = 0
         var foreground = false
+        // Seul le plafond de jetons du jour bloque : briefing reporté au soir suivant s'il reste avant la course (J-2). La
+        // tâche passe le soir : reporté de J-1, il arriverait après la course, un simple rappel vaut mieux.
+        val postponed = !hasKey && container.pausedByCap()
         for (race in due) {
+            if (postponed && race.priority != RacePriority.C && (RaceDetector.daysUntil(race, container.today()) ?: 0) > 1) continue
             if (race.priority == RacePriority.C || !hasKey) {
                 Notifier.showRaceReminder(context, race)
                 container.db.races().update(race.copy(briefSent = true))
@@ -121,7 +125,7 @@ object RaceFlow {
             // Briefing déjà commencé mais sans réponse : on relance la même discussion plutôt que d'en ouvrir une autre.
             val conversationId = race.briefConversationId?.takeIf { container.db.conversations().get(it) != null }
                 ?: startBrief(container, race, markSent = false)
-            container.runner.run(conversationId)
+            container.runner.run(conversationId, automatic = true)
             val reply = container.runner.visibleReply(conversationId)
             val current = container.db.races().get(race.id) ?: race
             if (reply == null) {
@@ -223,7 +227,7 @@ object RaceFlow {
             // Suite du bloc : brouillon de charpente (prochaine course A, sinon base), repris par le bilan et dans Plan.
             runCatchingCancellable { FrameFlow.afterRace(db, race, today) }
             val conversationId = race.blockReviewConversationId ?: startBlockReview(db, runner, race)
-            runner.run(conversationId)
+            runner.run(conversationId, automatic = true)
             val reply = runner.visibleReply(conversationId)
             if (reply == null) {
                 failed++

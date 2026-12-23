@@ -778,6 +778,13 @@ object PlanRules {
                 volume > ref * VOLUME_SOFT -> out += soft("$text Hausse de plus de 10 %.")
             }
         }
+        // Reprise : trois semaines vides, le pourcentage de hausse n'a pas de sens ; dit, au lieu de passer pour contrôlé.
+        if (delta > 0 && ref <= 0 && volume > delta && f.done.none { it.run && it.km > 0 && !it.date.isBefore(f.today.minusDays(30)) && it.date.isBefore(f.today) }) {
+            out += soft(
+                "Semaine du ${day(start)} : ${volume.fr()} km après trois semaines sans course, volume sans référence donc non contrôlé. " +
+                    "Garde des jours de repos entre les sorties et monte progressivement.",
+            )
+        }
         if (delta > 0 && weeks.zipWithNext().all { (a, b) -> b.runKm > 0 && a.runKm > b.runKm }) {
             out += soft(
                 "${RISING_WEEKS}e semaine de hausse de suite (${weeks.reversed().joinToString(" → ") { it.runKm.fr() }} km) : " +

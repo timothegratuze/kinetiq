@@ -1,5 +1,6 @@
 package com.timot.coroscoach.agent
 
+import com.timot.coroscoach.data.AutomaticAi
 import com.timot.coroscoach.data.TechLog
 import com.timot.coroscoach.data.db.ActionStatus
 import com.timot.coroscoach.data.db.CoachDatabase
@@ -124,9 +125,11 @@ class AgentRunner(
 
     /**
      * Exécute un tour d'agent complet (suspend jusqu'à la fin). False si le tour a échoué (cause affichée en « Échec : »).
-     * [deepBrief] : confié directement au modèle approfondi (semaine du dimanche).
+     * [deepBrief] : confié directement au modèle approfondi (semaine du dimanche). [automatic] : lancé par l'app et non
+     * par l'athlète, ses jetons comptent dans le plafond du jour.
      */
-    suspend fun run(conversationId: Long, deepBrief: String? = null): Boolean {
+    suspend fun run(conversationId: Long, deepBrief: String? = null, automatic: Boolean = false): Boolean {
+        if (automatic) return withContext(AutomaticAi) { run(conversationId, deepBrief) }
         return lockFor(conversationId).withLock {
             _running.update { it + conversationId }
             try {
@@ -238,9 +241,16 @@ class AgentRunner(
      * Renvoie l'id de conversation, ou null si rien à faire (déjà prise par un autre tap).
      */
     private suspend fun execute(actionId: Long): Long? {
+        // Relue avant d'être prise : app fermée pendant cette lecture, rien n'est parti et la carte reste à valider.
+        val seen = db.actions().get(actionId)?.takeIf { it.status == ActionStatus.PENDING || it.status == ActionStatus.FAILED } ?: return null
+        val stale = if (seen.toolName in LocalTools.NEEDS_APPROVAL) null else agent.staleReason(seen)
         if (db.actions().claim(actionId) == 0) return null
         val action = db.actions().get(actionId) ?: return null
         val local = action.toolName in LocalTools.NEEDS_APPROVAL
+        if (stale != null) {
+            recordStale(action, stale)
+            return action.conversationId
+        }
 
         val (status, text) = try {
             if (local) {
@@ -272,6 +282,24 @@ class AgentRunner(
             onCorosChanged()
         }
         return action.conversationId
+    }
+
+    /** Proposition qui n'est plus valable au moment du tap ([why]) : rien n'est envoyé à COROS. */
+    private suspend fun recordStale(action: PendingActionEntity, why: String) {
+        db.actions().update(action.copy(status = ActionStatus.FAILED, resultText = "Non envoyée : $why", updatedAt = System.currentTimeMillis()))
+        db.messages().insert(
+            MessageEntity(
+                conversationId = action.conversationId, role = Role.USER, hidden = true,
+                content = "[Système] La proposition #${action.id} « ${action.title} » (${action.toolName}), validée après coup, n'a PAS été envoyée à " +
+                    "COROS : $why Relis le calendrier et propose une version à jour si elle est encore utile.",
+            ),
+        )
+        db.messages().insert(
+            MessageEntity(
+                conversationId = action.conversationId, role = Role.EVENT,
+                content = Events.FAILURE + "« ${action.title} » non envoyée à COROS. $why Réessaie, ou demande au coach une version à jour.",
+            ),
+        )
     }
 
     /** [raw] : réponse ou erreur de COROS, masquée ([TechLog.redact]) avant d'aller en base et au coach. */

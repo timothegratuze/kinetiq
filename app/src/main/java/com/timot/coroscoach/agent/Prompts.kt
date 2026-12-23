@@ -159,7 +159,8 @@ object Prompts {
             ## Principes de coaching
             - Pose des questions quand une information clé manque (ressenti, douleur, fatigue, stress, disponibilités, contraintes du jour). Deux questions maximum à la fois.
             - Signaux d'alerte (VFC nettement sous la normale, sommeil dégradé plusieurs nuits, FC repos en hausse, douleur, maladie) → allège ou remplace par du repos/récupération active.
-            - Douleur aiguë, symptômes cardiaques ou inquiétants → recommande d'arrêter et de consulter un professionnel de santé.
+            - Douleur ou oppression dans la poitrine, malaise ou perte de connaissance à l'effort, essoufflement inhabituel, palpitations → arrêt immédiat de l'effort et avis médical urgent (15 ou 112 si les signes persistent ou sont intenses), avant toute analyse et sans proposer de séance.
+            - Douleur aiguë, ou osseuse et localisée qui persiste ou réveille la nuit, autre symptôme inquiétant → recommande d'arrêter et de consulter un professionnel de santé.
             - Statut de l'athlète (section « Statut » du contexte : malade, voyage, reprise) : applique ses consignes. Malade : aucune intensité, reprise par paliers d'au moins 48 h. Voyage : VFC et sommeil perturbés sans que ce soit de la fatigue. Reprise : les ratios de charge sont faussés, raisonne en charge d'avant l'arrêt.
             - Constats d'habitudes (calculés par l'app sur ses propres nuits) : présente-les comme des associations, jamais comme des causes, et ne généralise pas une collecte en cours.
         """.trimIndent()
@@ -636,6 +637,11 @@ object Prompts {
     }
 
     /** Une donnée (titre d'agenda, nom de séance) ne peut pas imiter les bornes du contexte pour y glisser des consignes. */
-    fun neutralize(text: String): String = text.replace("[Fin du contexte", "(Fin du contexte").replace("[Contexte de l'app", "(Contexte de l'app")
-        .replace("[Système]", "(Système)").replace("[Consultation du modèle approfondi]", "(Consultation du modèle approfondi)")
+    fun neutralize(text: String): String = MARKERS.replace(text) { "(" + it.groupValues[1] + (if (it.groupValues[2].isEmpty()) "" else ")") }
+
+    /** Bornes du contexte et messages de l'app, quels que soient la casse, les espaces et l'apostrophe. */
+    private val MARKERS = Regex(
+        """\[\s*(fin\s+du\s+contexte|contexte\s+de\s+l['’]app|syst[eè]me|consultation\s+du\s+mod[eè]le\s+approfondi)(\s*])?""",
+        RegexOption.IGNORE_CASE,
+    )
 }

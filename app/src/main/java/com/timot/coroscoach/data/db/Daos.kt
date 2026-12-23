@@ -2,6 +2,7 @@ package com.timot.coroscoach.data.db
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
@@ -690,4 +691,28 @@ interface FrameDao {
 
     @Update
     suspend fun updateFrame(frame: PlanFrameEntity)
+}
+
+@Dao
+interface AiUsageDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun create(row: AiUsageEntity): Long
+
+    @Query(
+        "UPDATE ai_usage SET calls = calls + 1, promptTokens = promptTokens + :prompt, cachedTokens = cachedTokens + :cached, " +
+            "outputTokens = outputTokens + :output, automaticTokens = automaticTokens + :automatic WHERE day = :day AND model = :model",
+    )
+    suspend fun increment(day: String, model: String, prompt: Long, cached: Long, output: Long, automatic: Long)
+
+    @Transaction
+    suspend fun add(day: String, model: String, prompt: Long, cached: Long, output: Long, automatic: Boolean = false) {
+        create(AiUsageEntity(day, model))
+        increment(day, model, prompt, cached, output, if (automatic) prompt + output else 0)
+    }
+
+    @Query("SELECT COALESCE(SUM(automaticTokens), 0) FROM ai_usage WHERE day = :day")
+    suspend fun automaticOn(day: String): Long
+
+    @Query("SELECT * FROM ai_usage WHERE day >= :since ORDER BY day, model")
+    fun observeSince(since: String): Flow<List<AiUsageEntity>>
 }

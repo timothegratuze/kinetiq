@@ -1,6 +1,6 @@
-# Cap — fonctionnement complet
+# KINÉTIQ — fonctionnement complet
 
-Bilan des fonctionnalités au 26/11/2026 (base de données v33, 534 tests). Cap est une appli Android personnelle de coaching d'endurance (course, trail, vélo, avec la natation, la muscu et le padel pris en compte). Elle lit les données de la montre COROS, applique des règles locales, discute avec toi par IA et modifie ton programme dans COROS après ta validation.
+Vue d'ensemble des fonctionnalités. KINÉTIQ (fork de Cap) est une appli Android personnelle de coaching d'endurance (course, trail, vélo, avec la natation, la muscu et le padel pris en compte). Elle lit les données de la montre COROS, applique des règles locales, discute avec toi par IA et modifie ton programme dans COROS après ta validation.
 
 Principes :
 - **tout sur le téléphone** : pas de serveur, secrets chiffrés ;
@@ -16,7 +16,7 @@ Principes :
 flowchart LR
     U(["Toi"])
 
-    subgraph PHONE["Téléphone : appli Cap"]
+    subgraph PHONE["Téléphone : appli KINÉTIQ"]
         direction TB
 
         subgraph UI["Écrans"]
@@ -143,7 +143,7 @@ flowchart LR
 
 ### Plan
 - Bloc **Cette semaine** en tête (« n séances sur m faites », barre, durée et charge prévues), puis **charpente** dans un bloc replié (calculée par l'app, voir Calculs locaux) : course visée et modèle, semaine en cours (phase, volume de course, plafond de sortie longue, séances clés, pourquoi ; chiffres ajustés par Argon avec ceux d'origine et la raison), points signalés ; un toucher la déplie, *Toutes les semaines* ouvre le tableau ; la ligne *Semaine prochaine · Préparer le brief* reste visible. Sous chaque semaine du calendrier, sa cible. Après une course qui clôt un bloc, un **brouillon** de la suite (prochaine course A, sinon une base de 4 semaines, récupération en tête) s'affiche avec *Adopter* et *Ignorer*.
-- Calendrier COROS des 4 semaines (gardé 30 min, ↻ pour relire ; *4 semaines de plus* lit la tranche suivante à la demande, jusqu'à J+90), groupé par semaine (séances, durée estimée, **charge prévue** en barre et écart à la semaine précédente) puis par jour (*Aujourd'hui*, *Demain*).
+- Calendrier COROS des 4 semaines (gardé 3 h, ↻ pour relire ; *4 semaines de plus* lit la tranche suivante à la demande, jusqu'à J+90), groupé par semaine (séances, durée estimée, **charge prévue** en barre et écart à la semaine précédente) puis par jour (*Aujourd'hui*, *Demain*).
 - **Jours passés de la semaine** : séances prévues rapprochées des activités (« ✓ Faite », « plus courte », « un autre jour », « ✗ Non faite »).
 - **Jour de course** marqué (badge de priorité, objectif) ; séance du jour encadrée ; **toucher une séance** ouvre son détail COROS et, par temps chaud, les allures à ralentir ; les séances d'aujourd'hui et à venir ont les puces *Pourquoi* et *Modifier* (*Modifier* ouvre la discussion préremplie, comme *Demander au coach de la modifier* en carte dépliée).
 - **Pourquoi cette séance** (dans la charpente, ou écrite par le coach ou Argon) : semaine de la charpente (n/N, phase, volume visé), but du type de séance d'après son nom (VMA, seuil, allure de course, vitesse, sortie longue, footing en 80/20), allure au seuil de référence pour les séances d'intensité, et la raison donnée à la proposition (retrouvée par l'idInPlan de la réponse COROS, sinon la date et le nom). Reprise dans les données de l'écran envoyées au coach.
@@ -214,14 +214,14 @@ Mécanismes transverses :
 - Course : rappel, briefing, débrief de course, bilan de fin de bloc.
 - *Demain* (le soir) : séance clé du jour non faite, affûtage hors repère, nouveaux jours d'agenda à adapter et météo défavorable d'une séance clé.
 - Bilans hebdo et du mois, réponse du modèle approfondi prête, échec d'une tâche, COROS déconnecté.
-- Écran verrouillé avec contenu masqué : seulement « Cap · Nouveau message du coach ».
+- Écran verrouillé avec contenu masqué : seulement « KINÉTIQ · Nouveau message du coach ».
 
 ---
 
 ## 4. Calculs locaux, sans IA
 
 - **Check-in** : récupération < 60 %, VFC sous sa plage, sommeil < 6 h 30, score de sommeil < 60, FC repos > moyenne + 5 bpm, FC pendant le sommeil + 4 bpm ; nuit absente → 3 nouveaux essais.
-- **Surcharge** : charge de séance Foster (durée × RPE) et **charge COROS par séance** sur 7 jours face à 4 semaines (130 %, 150 %), ratio COROS ≥ 1,5, monotonie ≥ 2, contrainte, VFC 7 nuits sous 28 nuits, **pic de séance** (course plus de 10 % au-dessus de la plus longue des 30 jours précédents, alerte au double ; Frandsen 2025). Les ratios sont des repères de hausse brutale, pas des prédicteurs de blessure ; les textes ⓘ de Suivi le disent.
+- **Surcharge** : charge de séance Foster (durée × RPE) et **charge COROS par séance** sur 7 jours face à la moyenne des 4 semaines qui les contiennent (130 %, 150 % ; soit environ +44 % et +80 % face aux 3 semaines d'avant), ratio COROS ≥ 1,5, monotonie ≥ 2, contrainte, VFC 7 nuits sous 28 nuits, **pic de séance** (course plus de 10 % au-dessus de la plus longue des 30 jours précédents, alerte au double ; Frandsen 2025). Les ratios sont des repères de hausse brutale, pas des prédicteurs de blessure ; les textes ⓘ de Suivi le disent.
 - **Statut** (IOC 2022, BJSM) : consignes, signaux mis en sourdine (VFC et charge si malade, VFC en voyage, ratios pendant 21 jours de reprise), dates de reprise normale.
 - **Fraîcheur musculaire** : quadriceps, ischios et fessiers, mollets, haut du corps ; 1 à 3 jours selon la charge (série de 6 répétitions au plus à 90 % du meilleur 1RM estimé ou plus, zone de force de la NSCA ; ou RPE saisi d'au moins 9, lourd dès la première séance), le volume et la nouveauté de l'exercice ; courbatures et padel pris en compte. Soulevé de terre complet (conventionnel, sumo, trap bar) compté en ischios / fessiers et en dos (tonnage partagé) ; jambes tendues et roumain restent aux ischios. Muscu prévue au calendrier, lue par son nom (squat, soulevé, fentes, jambes, corps entier…) : 2 jours de charge projetés sur quadriceps et ischios / fessiers ; le jour même, supposée faite après la séance clé.
 - **Séance de muscu** (Suivi › Volume › Muscu › *Saisir ma séance*, ou carte Fraîcheur ; sans IA, comme le journal du matin) : séance du jour choisi série par série (exercice, répétitions, charge, RPE de 6 à 10 par demi-point). Séance COROS de muscu ce jour-là : séries de la montre préremplies (répétitions et charges), à nommer et compléter ; les dernières peuvent rester sans nom (non attribuées). Sinon, séance gardée dans l'app, reprise par la séance COROS du même jour à son arrivée (exercices transférés, séance de l'app supprimée). L'enregistrement remplace les exercices déjà déclarés pour ce jour ; séries consécutives identiques regroupées.
@@ -370,7 +370,7 @@ Noms exacts :
 sequenceDiagram
     participant Toi
     participant Coach as Coach IA
-    participant App as Cap
+    participant App as KINÉTIQ
     participant COROS
     Toi->>Coach: « Allège la séance de demain »
     Coach->>COROS: lecture du calendrier et du détail

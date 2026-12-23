@@ -75,10 +75,17 @@ class AgentRunnerTest {
     private val writes = AtomicInteger()
     private val invalidations = AtomicInteger()
 
-    private fun runner(write: suspend (String, JsonObject) -> ToolOutcome) = AgentRunner(
+    /** COROS dont le calendrier se lit (vide). */
+    private class EmptySchedule : CorosTools {
+        override suspend fun tools() = listOf(ToolSpec(SnapshotSection.SCHEDULE.tool, "", JsonObject(emptyMap()), emptyList(), null, true))
+        override suspend fun call(name: String, arguments: JsonObject) = ToolOutcome("", isError = false)
+        override suspend fun snapshot() = "snap"
+    }
+
+    private fun runner(coros: CorosTools = NoCoros(), write: suspend (String, JsonObject) -> ToolOutcome) = AgentRunner(
         scope,
         db,
-        CoachAgent(llm, NoCoros(), db, { Settings() }, LocalTools(db) { "snap" }),
+        CoachAgent(llm, coros, db, { Settings() }, LocalTools(db) { "snap" }),
         writeCoros = { name, args -> writes.incrementAndGet(); write(name, args) },
         invalidateCache = { invalidations.incrementAndGet() },
     )
@@ -341,5 +348,51 @@ class AgentRunnerTest {
         val error = r.lastError(conv)!!
         assertFalse(error, error.contains("AIzaSy") || error.contains("abc.def.ghi"))
         assertTrue(error, error.contains("HTTP 400"))
+    }
+
+    /** Séance de course datée, proposée il y a [ageHours] h. */
+    private suspend fun dated(date: java.time.LocalDate, ageHours: Long, meters: Int = 6_000): Long {
+        val conv = db.conversations().insert(ConversationEntity(title = "Semaine"))
+        val args = """{"course":{"courseName":"Footing","courseDescription":"d","sportType":1,"sections":[{"sectionType":2,"targetType":1,"targetValue":$meters,"intensityType":1,"sectionIntensity":2}]},"date":"${date.toString().replace("-", "")}"}"""
+        return db.actions().insert(
+            PendingActionEntity(
+                conversationId = conv, toolCallId = "c", toolName = "createScheduledWorkout", argumentsJson = args, title = "Footing",
+                createdAt = System.currentTimeMillis() - ageHours * 3_600_000,
+            ),
+        )
+    }
+
+    @Test
+    fun `seance dont la date est passee - jamais envoyee`() = runBlocking {
+        val id = dated(java.time.LocalDate.now().minusDays(1), ageHours = 20)
+        runner { _, _ -> ToolOutcome("ok", isError = false) }.approve(id).join()
+        assertEquals(0, writes.get())
+        val action = db.actions().get(id)!!
+        assertEquals(ActionStatus.FAILED, action.status)
+        assertTrue(action.resultText!!, action.resultText!!.startsWith("Non envoyée : La date de cette séance est passée"))
+        assertTrue(db.messages().list(action.conversationId).any { it.role == Role.USER && it.hidden && it.content!!.contains("n'a PAS été envoyée") })
+    }
+
+    @Test
+    fun `carte ancienne - relue par le correcteur, bloquee hors des regles, envoyee sinon`() = runBlocking {
+        val day = java.time.LocalDate.now().plusDays(3)
+        val r = runner(EmptySchedule()) { _, _ -> ToolOutcome("ok", isError = false) }
+        // Plus longue sortie récente : 10 km. 40 km dépasse la règle des 10 %.
+        db.metrics().upsertActivities(listOf(com.timot.coroscoach.data.db.ActivityLogEntity("r1", java.time.LocalDate.now().minusDays(3).toString(), "Outdoor Run", "Footing", 3300, 10.0)))
+        val old = dated(day, ageHours = 8, meters = 40_000)
+        r.approve(old).join()
+        assertEquals(0, writes.get())
+        assertEquals(ActionStatus.FAILED, db.actions().get(old)!!.status)
+        // La même, tout juste proposée : elle vient d'être contrôlée, pas de seconde lecture.
+        r.approve(dated(day, ageHours = 1, meters = 40_000)).join()
+        assertEquals(1, writes.get())
+        // Ancienne mais toujours dans les règles : envoyée.
+        r.approve(dated(day, ageHours = 8, meters = 5_000)).join()
+        assertEquals(2, writes.get())
+        // Calendrier illisible : rien ne part sans vérification.
+        val unread = dated(day, ageHours = 8, meters = 5_000)
+        runner { _, _ -> ToolOutcome("ok", isError = false) }.approve(unread).join()
+        assertEquals(2, writes.get())
+        assertTrue(db.actions().get(unread)!!.resultText!!.contains("illisible"))
     }
 }

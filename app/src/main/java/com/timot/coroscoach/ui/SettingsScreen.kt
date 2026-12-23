@@ -221,7 +221,7 @@ private fun MainPage(st: SettingsState, openDebug: () -> Unit, open: (SettingsPa
         RowDivider()
         ListRow(title = "Météo et agenda", caption = "Lieu : ${s.weatherPlaceName}, agenda du téléphone, widget", onClick = { open(SettingsPage.WEATHER) })
         RowDivider()
-        ListRow(title = "Modèles IA", caption = "Modèles Gemini, réflexion, secours MiMo", onClick = { open(SettingsPage.MODELS) })
+        ListRow(title = "Modèles IA", caption = "Modèles Gemini, réflexion, secours MiMo, consommation", onClick = { open(SettingsPage.MODELS) })
         RowDivider()
         ListRow(title = "Sauvegarde", caption = "Export, import, export auto, conservation", onClick = { open(SettingsPage.BACKUP) })
         RowDivider()

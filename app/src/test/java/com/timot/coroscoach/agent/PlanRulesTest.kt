@@ -617,4 +617,13 @@ class PlanRulesTest {
         val far = proposed(today.plusDays(25).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE), "Sortie longue", easyM(15_000))
         assertTrue(check(far, active).none { it.text.contains("en reprise") })
     }
+
+    @Test
+    fun `reprise - volume de la semaine sans reference signale des la deuxieme sortie`() {
+        val idle = facts(planned = emptyList()).copy(done = emptyList(), longRun90Km = 20.0)
+        val first = proposed("20261101", "Footing", easyM(5_000))
+        assertTrue(check(first, idle).none { it.text.contains("sans référence") })
+        val v = PlanRules.check(first, listOf(proposed("20261031", "Footing", easyM(5_000))), idle)
+        assertTrue(v.toString(), v.any { it.level == Level.SOFT && it.text.contains("volume sans référence donc non contrôlé") })
+    }
 }

@@ -34,8 +34,9 @@ import androidx.room.RoomDatabase
         PlanFrameEntity::class,
         FrameWeekEntity::class,
         SwimSessionEntity::class,
+        AiUsageEntity::class,
     ],
-    version = 34,
+    version = 35,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -89,6 +90,8 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 32, to = 33),
         // Horodatage de départ COROS (colonne facultative sur activity_log) : rien d'existant ne change.
         AutoMigration(from = 33, to = 34),
+        // Consommation d'IA par jour et par modèle (nouvelle table) : rien d'existant ne change.
+        AutoMigration(from = 34, to = 35),
     ],
 )
 abstract class CoachDatabase : RoomDatabase() {
@@ -117,6 +120,7 @@ abstract class CoachDatabase : RoomDatabase() {
     abstract fun sessionLabels(): SessionLabelDao
     abstract fun frames(): FrameDao
     abstract fun swim(): SwimDao
+    abstract fun aiUsage(): AiUsageDao
 
     companion object {
         fun build(context: Context): CoachDatabase =

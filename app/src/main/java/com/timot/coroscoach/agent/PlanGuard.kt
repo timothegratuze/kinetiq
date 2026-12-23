@@ -1,5 +1,6 @@
 package com.timot.coroscoach.agent
 
+import com.timot.coroscoach.data.db.ActionStatus
 import com.timot.coroscoach.data.db.CoachDatabase
 import com.timot.coroscoach.data.runCatchingCancellable
 import kotlinx.serialization.json.Json
@@ -16,11 +17,14 @@ class PlanGuard(private val db: CoachDatabase, private val coros: CorosTools, pr
     private val json = Json { ignoreUnknownKeys = true }
     private var facts: PlanRules.Facts? = null
 
+    /** Vrai une fois le calendrier COROS lu pour la dernière séance vérifiée. */
+    val scheduleRead: Boolean get() = facts?.planned != null
+
     /** Dernier jour couvert par le calendrier lu. */
     private var scheduleUntil: LocalDate = today
 
-    /** [replaces] : idInPlan de la séance que cette nouvelle séance remplace (supprimée à la main par l'athlète). */
-    suspend fun review(conversationId: Long, tool: String, args: kotlinx.serialization.json.JsonObject, replaces: String? = null): List<PlanRules.Violation> {
+    /** [replaces] : idInPlan de la séance que cette nouvelle séance remplace (supprimée à la main par l'athlète) ; [self] : carte relue, déjà en attente. */
+    suspend fun review(conversationId: Long, tool: String, args: kotlinx.serialization.json.JsonObject, replaces: String? = null, self: Long? = null): List<PlanRules.Violation> {
         // Seules les séances datées passent les règles : une autre écriture ou une date illisible est signalée sur la carte.
         if (!PlanRules.dated(tool)) return listOf(unchecked("seules les séances datées sont vérifiées (outil $tool)"))
         val date = PlanRules.parse(tool, args, null)?.date ?: return listOf(unchecked("date de séance illisible"))
@@ -28,12 +32,16 @@ class PlanGuard(private val db: CoachDatabase, private val coros: CorosTools, pr
         // Séance de la bibliothèque : son nom (natation ou muscu) se lit dans la bibliothèque COROS, par le workoutId.
         val names = if ("course" !in args && "workoutId" in args) library() else emptyMap()
         val p = PlanRules.parse(tool, args, f.runPaceSec, names)?.let { if (replaces != null && it.replaces == null) it.copy(replaces = replaces) else it } ?: return emptyList()
-        val others = db.actions().pending(conversationId).mapNotNull { a ->
+        val others = db.actions().pending(conversationId).filter { it.id != self }.mapNotNull { a ->
             runCatchingCancellable { json.parseToJsonElement(a.argumentsJson).jsonObject }.getOrNull()
                 ?.let { PlanRules.parse(a.toolName, it, f.runPaceSec, library.orEmpty()) }
                 ?.let { o -> if (o.replaces == null && a.replacesIdInPlan != null) o.copy(replaces = a.replacesIdInPlan) else o }
         }
-        return PlanRules.check(p, others, f)
+        // Séance déjà remplacée par une carte envoyée : encore au calendrier tant que l'athlète ne l'a pas supprimée, elle
+        // ne compte plus (sinon l'ancienne et la nouvelle s'additionnent, et la suite d'un lot serait bloquée).
+        val gone = db.actions().list(conversationId).filter { it.status == ActionStatus.EXECUTED }.mapNotNull { it.replacesIdInPlan }.toSet()
+        val current = if (gone.isEmpty()) f else f.copy(planned = f.planned?.filterNot { it.idInPlan?.toString() in gone })
+        return PlanRules.check(p, others, current)
     }
 
     private fun unchecked(why: String) =

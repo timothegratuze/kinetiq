@@ -53,6 +53,10 @@ class FakeCoros {
     /** Texte de la réponse du coach ; peut ne jamais revenir (IA qui ne répond pas, tâche arrêtée pendant le tour). */
     var onLlm: suspend () -> String = { "Allège la séance du jour." }
 
+    /** `usage` de la réponse du faux modèle (JSON) ; null : non communiqué, comme chez certains fournisseurs. */
+    @Volatile
+    var llmUsage: String? = """{"prompt_tokens":100,"completion_tokens":20}"""
+
     var onToken: suspend (form: Parameters) -> Reply = {
         Reply.Text("""{"access_token":"at-new","refresh_token":"rt-new","expires_in":3600}""")
     }
@@ -156,7 +160,7 @@ class FakeCoros {
                 put("finish_reason", "stop")
             }
         }
-        putJsonObject("usage") { put("prompt_tokens", 100); put("completion_tokens", 20) }
+        llmUsage?.let { put("usage", Json.parseToJsonElement(it)) }
     }.toString()
 
     companion object {

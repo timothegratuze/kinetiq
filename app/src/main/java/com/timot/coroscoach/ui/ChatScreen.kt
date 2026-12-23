@@ -60,6 +60,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -268,7 +272,13 @@ fun ChatScreen(
                     }
                 }
                 if (busy) {
-                    item { Text("Le coach réfléchit…", style = MaterialTheme.typography.labelMedium) }
+                    item {
+                        Text(
+                            "Le coach réfléchit…",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                 }
                 // Réponses suggérées sous la dernière réponse du coach : elles préremplissent le message, rien ne part seul.
                 val lastIsReply = (items.lastOrNull() as? ChatItem.Message)?.message?.role == Role.ASSISTANT
@@ -509,7 +519,7 @@ private fun ActionCard(
  * (arguments, résumé, vigilance, issue inconnue) ; un toucher envoie les cochées et refuse les autres.
  */
 @Composable
-private fun BatchCard(
+internal fun BatchCard(
     actions: List<PendingActionEntity>,
     enabled: Boolean,
     onApprove: (ids: List<Long>, excluded: Set<Long>) -> Unit,
@@ -538,6 +548,7 @@ private fun BatchCard(
                             checked = action.id !in excluded,
                             onCheckedChange = { on -> excluded = if (on) excluded - action.id else excluded + action.id },
                             enabled = enabled,
+                            modifier = Modifier.semantics { contentDescription = "Envoyer « ${action.title} »" },
                         )
                     }
                     Column(Modifier.weight(1f)) {
