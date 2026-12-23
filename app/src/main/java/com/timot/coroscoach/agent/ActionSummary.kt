@@ -29,6 +29,7 @@ object ActionSummary {
     private val LOCAL_LABELS = mapOf(
         LocalTools.UPDATE_PROFILE to "Modifier le profil",
         LocalTools.BUILD_FRAME to "Remplacer la charpente du plan",
+        LocalTools.ADAPT_FRAME to "Adapter la charpente du plan",
     )
     private val DATE_KEY = Regex("""(?i)(date|day)$""")
     private val ID_KEYS = listOf("idInPlan", "scheduleId", "planId", "workoutId", "programId", "courseId")

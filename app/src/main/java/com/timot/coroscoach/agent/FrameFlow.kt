@@ -167,6 +167,38 @@ object FrameFlow {
             .getOrNull()
     }
 
+    /** Écart répété entre le réalisé et la charpente active, et les semaines à venir avant et après adaptation. */
+    data class Adaptation(val frame: PlanFrameEntity, val trend: FrameAdapt.Trend, val before: List<FrameWeekEntity>, val after: List<FrameWeekEntity>) {
+        /** Constat pour le coach, là où il peut proposer la carte. */
+        fun line(): String = "Écart répété (calculé par l'app) : ${FrameAdapt.describe(trend)}."
+    }
+
+    /** Adaptation possible aujourd'hui ([FrameAdapt]), sans rien écrire ; null sans charpente active ou sans écart répété, ou pour une hausse pendant un statut en cours. */
+    suspend fun adaptation(db: CoachDatabase, today: LocalDate): Adaptation? {
+        val frame = db.frames().active() ?: return null
+        val weeks = db.frames().weeks(frame.id)
+        val done = LoadReference.weekly(
+            db.metrics().activitiesBetween(PlanRules.monday(today).minusWeeks(16).toString(), today.toString())
+                .filter { DashboardStats.category(it.sport) == DashboardStats.SportCategory.RUN && (it.distanceKm ?: 0.0) > 0 }
+                .map { it.date to it.distanceKm!! },
+        )
+        val statuses = db.status().all()
+        val trend = FrameAdapt.trend(frame, weeks, done, statuses, today) ?: return null
+        if (trend.above && AthleteStatus.active(db.status().current(), today) != null) return null
+        val after = FrameAdapt.recompute(frame, weeks, done, trend, statuses, today)
+        val changed = after.map { it.weekStart }.toSet()
+        return Adaptation(frame, trend, weeks.filter { it.weekStart in changed }, after)
+    }
+
+    /** Adaptation validée par l'athlète : volumes des semaines à venir, pic et note de la charpente. */
+    suspend fun adapt(db: CoachDatabase, a: Adaptation, today: LocalDate) = db.withTransaction {
+        a.after.forEach { db.frames().updateWeek(it) }
+        val notes = listOf(FrameAdapt.note(a.trend, today)) + a.frame.notes.lines().filter { it.isNotBlank() && !it.startsWith(FrameAdapt.NOTE) }
+        db.frames().updateFrame(
+            a.frame.copy(peakKm = db.frames().weeks(a.frame.id).maxOf { it.targetKm }, notes = notes.joinToString("\n"), adaptedOn = today.toString()),
+        )
+    }
+
     /** Brouillon adopté : il devient la charpente active. */
     suspend fun adopt(db: CoachDatabase, id: Long) = db.withTransaction {
         db.frames().archiveActive()

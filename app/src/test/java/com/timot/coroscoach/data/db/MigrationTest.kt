@@ -92,6 +92,9 @@ class MigrationTest {
     fun `migration 33 vers la version courante conserve profil et discussions`() = runBlocking { checkMigrationFrom(33) }
 
     @Test
+    fun `migration 35 vers la version courante conserve profil et discussions`() = runBlocking { checkMigrationFrom(35) }
+
+    @Test
     fun `migration 34 vers la version courante conserve profil et discussions`() = runBlocking { checkMigrationFrom(34) }
 
     @Test
