@@ -11,6 +11,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import com.timot.coroscoach.agent.AgentMode
+import com.timot.coroscoach.data.runCatchingCancellable
 import com.timot.coroscoach.ui.CoachNavHost
 import com.timot.coroscoach.ui.theme.KinetiqTheme
 import com.timot.coroscoach.work.Notifier
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         val container = (application as CoachApp).container
+        container.appScope.launch { runCatchingCancellable { Shortcuts.publish(applicationContext) } }
         setContent {
             KinetiqTheme {
                 CoachNavHost(container = container, deepLink = deepLink)

@@ -40,8 +40,25 @@ open class SyncMemo(private val read: (String) -> Long, private val write: (Stri
 
     fun markWindowRead(start: LocalDate, on: LocalDate) = write("race_window_$start", on.toEpochDay())
 
+    /**
+     * Séance encore en cours à la dernière lecture (jour de départ, identifiant) ; null s'il n'y en a pas. Une seule : la
+     * montre n'en enregistre qu'une à la fois.
+     */
+    fun live(): Pair<LocalDate, String>? =
+        read(LIVE_DAY).takeIf { it > 0 }?.let { LocalDate.ofEpochDay(it) to read(LIVE_LABEL).toString() }
+
+    /** Séance [labelId] du [day] vue en cours ; sans argument : finie. */
+    fun markLive(day: LocalDate? = null, labelId: String? = null) {
+        val id = labelId?.toLongOrNull()
+        write(LIVE_LABEL, id ?: 0)
+        write(LIVE_DAY, day?.takeIf { id != null }?.toEpochDay() ?: 0)
+    }
+
     companion object {
         const val HOUR = 60 * 60_000L
+
+        private const val LIVE_DAY = "live_day"
+        private const val LIVE_LABEL = "live_label"
 
         /** Délai après lequel COROS ne complète plus un jour (synchro tardive de la montre comprise). */
         const val SETTLE_DAYS = 3L

@@ -14,11 +14,13 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
@@ -29,7 +31,6 @@ import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
-import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -71,6 +72,9 @@ import java.util.concurrent.TimeUnit
 
 /** Widget d'écran d'accueil : séance du jour (ou de demain le soir), état de récupération, prochaine course. */
 class CoachWidget : GlanceAppWidget() {
+    /** Hauteur réelle connue : les lignes qui ne tiennent pas sont retirées ([WidgetContent.blocks]). */
+    override val sizeMode: SizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val container = (context.applicationContext as CoachApp).container
         val today = LocalDate.now().toString()
@@ -78,6 +82,7 @@ class CoachWidget : GlanceAppWidget() {
             state = container.widgetStore.load(),
             nextRace = container.db.races().between(today, LocalDate.now().plusDays(14).toString()).firstOrNull(),
             feelingFilled = container.db.wellness().get(today) != null,
+            strengthDone = container.db.strength().on(today).isNotEmpty(),
         )
         provideContent { WidgetBody(content) }
     }
@@ -96,20 +101,20 @@ private object WidgetColors {
 private fun WidgetBody(content: WidgetContent) {
     val context = LocalContext.current
     val colors = WidgetColors
+    val size = LocalSize.current
+    val blocks = content.blocks(size.width.value, size.height.value, context.resources.configuration.fontScale)
     Column(
         GlanceModifier
             .fillMaxSize()
             .cornerRadius(16.dp)
             .background(colors.background)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = WidgetContent.PADDING_SIDE.dp, vertical = WidgetContent.PADDING.dp)
             .clickable(actionStartActivity(DeepLinks.intent(context))),
     ) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                content.header,
-                modifier = GlanceModifier.defaultWeight(),
-                style = TextStyle(color = colors.onSurfaceVariant, fontSize = 12.sp),
-            )
+            Column(GlanceModifier.defaultWeight()) {
+                if (blocks.compact) Workouts(content, blocks.workoutLines) else Text(content.header, style = TextStyle(color = colors.onSurfaceVariant, fontSize = 12.sp))
+            }
             Image(
                 provider = ImageProvider(R.drawable.ic_widget_refresh),
                 contentDescription = "Actualiser",
@@ -118,28 +123,31 @@ private fun WidgetBody(content: WidgetContent) {
                 modifier = GlanceModifier.size(48.dp).padding(12.dp).clickable(actionRunCallback<RefreshAction>()),
             )
         }
-        Text(content.workoutLabel, style = TextStyle(color = colors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium))
-        Text(
-            content.workouts,
-            maxLines = 2,
-            style = TextStyle(color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium),
-        )
-        Spacer(GlanceModifier.height(4.dp))
-        content.summary?.let { Text(it, maxLines = 2, style = TextStyle(color = colors.onSurfaceVariant, fontSize = 12.sp)) }
-        content.alert?.let { Text(it, maxLines = 1, style = TextStyle(color = colors.error, fontSize = 12.sp)) }
-        content.race?.let { Text(it, maxLines = 1, style = TextStyle(color = colors.onSurface, fontSize = 12.sp)) }
-        if (content.askFeeling) {
-            // Cible tactile de 48 dp sur toute la largeur.
+        if (!blocks.compact) Workouts(content, blocks.workoutLines)
+        content.summary?.takeIf { blocks.summaryLines > 0 }?.let { Text(it, maxLines = blocks.summaryLines, style = TextStyle(color = colors.onSurfaceVariant, fontSize = 12.sp)) }
+        content.alert?.takeIf { blocks.alert }?.let { Text(it, maxLines = 1, style = TextStyle(color = colors.error, fontSize = 12.sp)) }
+        content.race?.takeIf { blocks.race }?.let { Text(it, maxLines = 1, style = TextStyle(color = colors.onSurface, fontSize = 12.sp)) }
+        if (blocks.action) {
+            // Cible tactile de 48 dp sur toute la largeur. Données de l'intent : deux boutons ne partagent pas le même.
+            val (label, extra) = if (content.askFeeling) "Ressenti du jour : à remplir →" to Notifier.EXTRA_OPEN_JOURNAL else "Démarrer la muscu →" to Notifier.EXTRA_OPEN_GYM
             Row(
-                GlanceModifier.fillMaxWidth().height(48.dp).clickable(
-                    actionStartActivity(DeepLinks.intent(context).putExtra(Notifier.EXTRA_OPEN_JOURNAL, true)),
-                ),
+                GlanceModifier.fillMaxWidth().height(48.dp).clickable(actionStartActivity(DeepLinks.intent(context).setAction(extra).putExtra(extra, true))),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Ressenti du jour : à remplir →", maxLines = 1, style = TextStyle(color = colors.accent, fontSize = 12.sp))
+                Text(label, maxLines = 1, style = TextStyle(color = colors.accent, fontSize = 12.sp))
             }
         }
     }
+}
+
+@Composable
+private fun Workouts(content: WidgetContent, lines: Int) {
+    Text(content.workoutLabel, style = TextStyle(color = WidgetColors.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium))
+    Text(
+        content.workouts,
+        maxLines = lines,
+        style = TextStyle(color = WidgetColors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+    )
 }
 
 class CoachWidgetReceiver : GlanceAppWidgetReceiver() {

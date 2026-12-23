@@ -21,6 +21,22 @@ class RunningFormTest {
     }
 
     @Test
+    fun `fractionne sans tours au km, moyennes des etapes selon leur distance`() {
+        fun step(m: Int, pace: Int, cadence: Int, ground: Int, stride: Int) =
+            """{"distance":${m * 100},"time":${pace * m / 1000},"avgPace":$pace,"adjustedPace":$pace,"avgHr":150,"avgCadence":$cadence,""" +
+                """"groundTime":$ground,"strideRatio":80,"strideHeight":90,"avgStrideLength":$stride}"""
+        val steps = listOf(step(3000, 330, 160, 270, 112)) + List(3) { listOf(step(1500, 250, 170, 240, 140), step(500, 350, 158, 280, 108)) }.flatten() + step(1000, 340, 160, 270, 110)
+        val text = """{"lapGroups":[{"type":2,"laps":[${steps.joinToString(",")}]},{"type":-1,"laps":[{"distance":1000000,"time":3000,"avgPace":300}]}]}"""
+        val (km, structured) = LapAnalysis.split(text)
+        assertEquals(0 to 8, km.size to structured.size)
+        val f = RunningForm.from(ActivityLogEntity("a7", "2026-12-20", "Run", "Seuil 3 x 1500 m", 3000), km, steady = false, continuous = false, steps = structured)
+        // 10 km à 4:58 /km en moyenne, et non 5:09 comme si une récupération de 500 m comptait autant que 3 km.
+        assertEquals(listOf(298, 164, 258, 124), listOf(f.paceSec, f.cadence, f.groundMs, f.strideCm))
+        assertTrue(RunningForm.hasDynamics(f))
+        assertEquals(null to null, f.groundDriftMs to f.cadenceDrift)
+    }
+
+    @Test
     fun `mesures d'une sortie, 1er km exclu, et derive de fin de sortie`() {
         val text = laps(
             listOf(

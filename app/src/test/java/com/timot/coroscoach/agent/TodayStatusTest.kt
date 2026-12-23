@@ -7,6 +7,7 @@ import com.timot.coroscoach.data.db.Feeling
 import com.timot.coroscoach.data.db.WellnessEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -34,6 +35,7 @@ class TodayStatusTest {
         assertEquals(listOf("100", "91", "1,01"), t.rings.map { it.display })
         assertEquals(listOf(1f, 0.91f), t.rings.take(2).map { it.fraction })
         assertEquals(listOf("élevée", "8 h 40", "optimale"), t.rings.map { it.caption })
+        assertEquals("Récup : 100, élevée", t.rings[0].spoken)
         assertEquals("Prêt pour ta séance", t.headline)
         assertEquals(listOf("EF 30'"), t.workouts)
         assertEquals(
@@ -84,6 +86,7 @@ class TodayStatusTest {
         val noNight = TodayStatus.build(check, null, metrics.drop(1), load, today)
         assertNull(noNight.rings[1].fraction)
         assertEquals("—", noNight.rings[1].display)
+        assertTrue(noNight.rings[1].spoken, noNight.rings[1].spoken.startsWith("Sommeil : pas de donnée"))
         assertEquals(TodayStatus.Status.UNKNOWN, noNight.contributors.first().status)
     }
 

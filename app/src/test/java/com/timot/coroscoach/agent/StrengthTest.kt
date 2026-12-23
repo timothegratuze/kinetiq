@@ -49,6 +49,78 @@ class StrengthTest {
         """{"source":"activityDetail","labelId":"479713888078692553","sportType":402,"mode":23,"subMode":2,"sportDataDetails":[],"lapGroups":[{"type":2,"laps":[${json.joinToString(",")}]}]}"""
     }
 
+    /**
+     * Séance au format du serveur COROS depuis le 17/12/2026 : charges en kg, séries numérotées (« 2-1 »), repos sans
+     * numéro, récapitulatif au numéro de l'exercice, valeurs nulles omises. Par exercice : son nom (ou sa zone, ou rien)
+     * et ses séries, répétitions et charge (0 kg : poids du corps ; 0 répétition : série lancée pour rien).
+     */
+    internal fun numbered(vararg exercises: Pair<String?, List<Pair<Int, Double>>>): String {
+        val laps = exercises.flatMapIndexed { i, (name, sets) ->
+            val key = name?.let { """"exerciseNameKey":"$it",""" }.orEmpty()
+            sets.flatMapIndexed { j, (reps, kg) ->
+                val values = (if (reps > 0) """"reps":$reps,""" else "") + (if (kg > 0) """"weight":$kg,""" else "")
+                listOf("""{"lapIndex":"${i + 1}-${j + 1}",$key$values"time":30.5,"mode":14}""", """{"exerciseNameKey":"Rest","time":90.0,"mode":15}""")
+            } + """{"lapIndex":${i + 1},$key"sets":${sets.size},"reps":${sets.sumOf { it.first }},"time":${30.5 * sets.size},"mode":16}"""
+        }
+        return """{"source":"activityDetail","sportType":402,"mode":23,"subMode":2,"columns":[{"name":"reps","label":"Reps"},""" +
+            """{"name":"weight","label":"Weight (kg)"}],"lapGroups":[{"type":2,"laps":[${laps.joinToString(",")}]}]}"""
+    }
+
+    @Test
+    fun `format COROS du 17 decembre, charges en kilos et series numerotees`() {
+        val sets = StrengthParser.sets(
+            numbered(
+                "Chest" to listOf(10 to 40.0, 10 to 40.0, 10 to 40.0, 20 to 20.0), // séries égales : aucune prise pour un récapitulatif
+                "Back" to listOf(11 to 0.0), // une série au poids du corps : son récapitulatif n'en est pas une 2e
+                "Chest" to listOf(16 to 10.0, 14 to 15.0, 0 to 0.0),
+                null to listOf(13 to 7.5),
+            ),
+        )
+        assertEquals(
+            listOf(10 to 40.0, 10 to 40.0, 10 to 40.0, 20 to 20.0, 11 to 0.0, 16 to 10.0, 14 to 15.0, 13 to 7.5),
+            sets.map { it.reps to it.weightKg },
+        )
+        // Une zone n'est pas un exercice : séance libre, tout reste à nommer.
+        val session = StrengthParser.summarize(activity, sets)
+        assertEquals(3 * 400.0 + 400 + 160 + 210 + 97.5, session.tonnageKg, 0.001)
+        assertEquals("", session.exercises)
+        assertEquals(listOf("Chest", "Back", "Chest", ""), sets.distinctBy { it.block }.map { it.zone })
+        // Exercices déclarés : les séries au-delà restent non attribuées, comme dans toute séance libre.
+        val partial = StrengthParser.summarize(activity, sets, listOf(StrengthLabel("Développé couché", 4), StrengthLabel("Tractions", 1)))
+        assertEquals(8, partial.sets)
+        assertEquals(160 + 210 + 97.5, StrengthParser.byMuscle(listOf(partial)).unattributedKg, 0.001)
+        // Programme suivi : COROS nomme les exercices, ils restent (« Squat » s'appelait ainsi avant le 17 décembre).
+        val named = StrengthParser.summarize(activity, StrengthParser.sets(numbered("Squats" to listOf(12 to 50.0, 12 to 50.0), "Sit-ups" to listOf(25 to 0.0))))
+        assertEquals(listOf("Squat" to 2, "Sit-ups" to 1), StrengthParser.exercises(named).map { it.name to it.sets })
+        assertEquals(1200.0, named.tonnageKg, 0.001)
+    }
+
+    @Test
+    fun `exercices declares quand un recapitulatif comptait pour une serie`() {
+        val squat = StrengthLabel("Squat", 2, reps = 12, weightKg = 50.0)
+        val pullUps = StrengthLabel("Tractions", 2, weightKg = 0.0)
+        val sets = StrengthParser.sets(
+            numbered(
+                "Legs/Hips" to listOf(12 to 50.0), "Back" to listOf(14 to 0.0), "Legs/Hips" to listOf(12 to 50.0), "Back" to listOf(11 to 0.0),
+                "Chest" to listOf(15 to 30.0, 13 to 30.0, 12 to 30.0, 10 to 30.0),
+            ),
+        )
+        val session = StrengthParser.summarize(activity, sets, listOf(squat, pullUps, squat, pullUps, StrengthLabel("Développé couché", 5)))
+        val done = StrengthParser.exercises(session).associate { it.name to it.series.map { s -> s.reps to s.kg } }
+        assertEquals(listOf(12 to 50.0, 12 to 50.0), done["Squat"])
+        assertEquals(listOf(14 to 0.0, 11 to 0.0), done["Tractions"])
+        assertEquals(listOf(15 to 30.0, 13 to 30.0, 12 to 30.0, 10 to 30.0), done["Développé couché"])
+        // Nombre de séries corrigé dans ce qui est gardé : la séance se relit ensuite sans écart.
+        assertEquals(listOf(1, 1, 1, 1, 4), StrengthParser.labels(session).map { it.sets })
+        // Série ajoutée par l'athlète, avec ses répétitions : elle reste, même au bout d'autant d'exercices que la montre.
+        val added = StrengthParser.summarize(
+            activity,
+            StrengthParser.sets(numbered("Chest" to listOf(15 to 30.0), "Legs/Hips" to listOf(12 to 50.0))),
+            listOf(StrengthLabel("Développé couché", 1), StrengthLabel("Squat", 2, reps = 12, weightKg = 50.0)),
+        )
+        assertEquals(3, added.sets)
+    }
+
     @Test
     fun `seance programmee, tours recapitulatifs ecartes`() {
         val laps = StrengthParser.laps(programmed)

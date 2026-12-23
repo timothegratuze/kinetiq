@@ -18,6 +18,9 @@ class UxLotCTest {
         assertTrue(FriendlyError.isSession("COROS non connecté"))
         assertFalse(FriendlyError.isSession("Unable to resolve host mcp.coros.com"))
         assertFalse(FriendlyError.isSession("Request timeout"))
+        // Base locale illisible : à réessayer, pas à reconnecter.
+        assertFalse(FriendlyError.isSession("no such table: strength_sessions (code 1 SQLITE_ERROR)"))
+        assertTrue(FriendlyError.isSession("Session expired"))
         assertEquals("Session COROS expirée : reconnecte COROS dans Réglages.", FriendlyError.of("token revoked"))
     }
 

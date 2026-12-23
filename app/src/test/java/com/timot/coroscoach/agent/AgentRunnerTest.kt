@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
@@ -262,6 +263,61 @@ class AgentRunnerTest {
         assertFalse(r.run(chat))
         assertFalse(r.discardIfEmpty(chat))
         assertNotNull(db.conversations().get(chat))
+    }
+
+    @Test
+    fun `reponse arretee par l'athlete - plus d'appel a l'IA, arret note, relance possible`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        val slow = object : LlmProvider {
+            override suspend fun chat(tier: ModelTier, messages: List<JsonObject>, tools: List<JsonObject>, toolChoice: String, reasoningEffort: String?): LlmResponse {
+                if (calls.incrementAndGet() > 1) return LlmResponse("Oui, 40 min facile.", emptyList(), null, "stop")
+                started.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+        }
+        val r = AgentRunner(scope, db, CoachAgent(slow, NoCoros(), db, { Settings() }, LocalTools(db) { "snap" }), writeCoros = { _, _ -> ToolOutcome("ok", false) }, invalidateCache = {})
+        val conv = db.conversations().insert(ConversationEntity(title = "Discussion"))
+        val job = r.send(conv, "Je peux courir demain ?")
+        withTimeout(5_000) { started.await() }
+        assertEquals(setOf(conv), r.stoppable.value)
+        r.stop(conv)
+        withTimeout(5_000) { job.join() }
+        assertEquals(emptySet<Long>(), r.stoppable.value)
+        assertEquals(emptySet<Long>(), r.running.value)
+        val last = db.messages().list(conv).last()
+        assertEquals(Role.EVENT to Events.STOPPED, last.role to last.content)
+        assertNull(r.lastError(conv))
+        // Relancé : la réponse arrive, sans retaper la question.
+        withTimeout(5_000) { r.launch(conv).join() }
+        assertEquals("Oui, 40 min facile.", r.visibleReply(conv))
+        assertEquals(1, db.messages().list(conv).count { it.content == Events.STOPPED })
+        // Rien en cours : sans effet.
+        r.stop(conv)
+        assertEquals(1, db.messages().list(conv).count { it.content == Events.STOPPED })
+    }
+
+    @Test
+    fun `tour d'une tache de fond - pas arretable depuis la discussion`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val slow = object : LlmProvider {
+            override suspend fun chat(tier: ModelTier, messages: List<JsonObject>, tools: List<JsonObject>, toolChoice: String, reasoningEffort: String?): LlmResponse {
+                started.complete(Unit)
+                release.await()
+                return LlmResponse("Bilan fait.", emptyList(), null, "stop")
+            }
+        }
+        val r = AgentRunner(scope, db, CoachAgent(slow, NoCoros(), db, { Settings() }, LocalTools(db) { "snap" }), writeCoros = { _, _ -> ToolOutcome("ok", false) }, invalidateCache = {})
+        val conv = db.conversations().insert(ConversationEntity(title = "Bilan hebdo"))
+        db.messages().insert(MessageEntity(conversationId = conv, role = Role.USER, hidden = true, content = Prompts.WEEKLY_TRIGGER))
+        val job = scope.launch { r.run(conv, automatic = true) }
+        withTimeout(5_000) { started.await() }
+        assertEquals(emptySet<Long>(), r.stoppable.value)
+        r.stop(conv)
+        release.complete(Unit)
+        withTimeout(5_000) { job.join() }
+        assertEquals("Bilan fait.", r.visibleReply(conv))
     }
 
     @Test

@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 
 enum class CorosRegion(val label: String, val baseUrl: String) {
     EU("Europe", "https://mcpeu.coros.com"),
@@ -88,6 +91,8 @@ data class Settings(
     val strengthPriority: String = "RUN",
     /** Séances de muscu visées par semaine ; 0 = défaut de l'app selon la priorité. */
     val strengthSessions: Int = 0,
+    /** Pas de charge choisi par exercice (kg, clé de agent.StrengthPlan.key) ; absent : règle de l'app ([com.timot.coroscoach.agent.StrengthRecords.next]). */
+    val strengthSteps: Map<String, Double> = emptyMap(),
     /** Semaine type (agent.WeekShape) : courses, natations et sorties vélo par semaine. */
     val runSessions: Int = com.timot.coroscoach.agent.WeekShape.RUN_DEFAULT,
     val swimSessions: Int = com.timot.coroscoach.agent.WeekShape.SWIM_DEFAULT,
@@ -178,6 +183,7 @@ class SettingsRepository(context: Context) {
             prefs[K.keySlotWeekendHour] = s.keySlotWeekendHour
             prefs[K.strengthPriority] = s.strengthPriority
             prefs[K.strengthSessions] = s.strengthSessions
+            prefs[K.strengthSteps] = Json.encodeToString(STEPS, s.strengthSteps)
             prefs[K.runSessions] = s.runSessions
             prefs[K.swimSessions] = s.swimSessions
             prefs[K.bikeSessions] = s.bikeSessions
@@ -235,6 +241,7 @@ class SettingsRepository(context: Context) {
             keySlotWeekendHour = this[K.keySlotWeekendHour] ?: d.keySlotWeekendHour,
             strengthPriority = this[K.strengthPriority] ?: d.strengthPriority,
             strengthSessions = this[K.strengthSessions] ?: d.strengthSessions,
+            strengthSteps = this[K.strengthSteps]?.let { text -> runCatching { Json.decodeFromString(STEPS, text) }.getOrNull() } ?: d.strengthSteps,
             runSessions = this[K.runSessions] ?: d.runSessions,
             swimSessions = this[K.swimSessions] ?: d.swimSessions,
             bikeSessions = this[K.bikeSessions] ?: d.bikeSessions,
@@ -250,6 +257,10 @@ class SettingsRepository(context: Context) {
             autoExportConversations = this[K.autoExportConversations] ?: d.autoExportConversations,
             retentionMonths = this[K.retentionMonths] ?: d.retentionMonths,
         )
+    }
+
+    private companion object {
+        val STEPS = MapSerializer(String.serializer(), Double.serializer())
     }
 
     private object K {
@@ -290,6 +301,7 @@ class SettingsRepository(context: Context) {
         val keySlotWeekendHour = intPreferencesKey("key_slot_weekend_hour")
         val strengthPriority = stringPreferencesKey("strength_priority")
         val strengthSessions = intPreferencesKey("strength_sessions")
+        val strengthSteps = stringPreferencesKey("strength_steps")
         val runSessions = intPreferencesKey("run_sessions")
         val swimSessions = intPreferencesKey("swim_sessions")
         val bikeSessions = intPreferencesKey("bike_sessions")

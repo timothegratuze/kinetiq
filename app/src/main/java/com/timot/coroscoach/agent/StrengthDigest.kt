@@ -34,7 +34,7 @@ object StrengthDigest {
      * Version courte pour le check-in (modèle léger) : dernière séance et cible de la prochaine, assez pour trancher la
      * muscu du jour sans la section complète. Null sans muscu sur la période.
      */
-    fun brief(sessions: List<StrengthSessionEntity>, today: LocalDate): String? {
+    fun brief(sessions: List<StrengthSessionEntity>, today: LocalDate, known: StrengthBaseline.Known = StrengthBaseline.Known(today)): String? {
         val period = sessions.filter { it.date > today.minusWeeks(WEEKS).toString() && it.date <= today.toString() }.sortedBy { it.date }
         val last = period.lastOrNull() ?: return null
         return buildString {
@@ -46,19 +46,27 @@ object StrengthDigest {
                     exercises.joinToString(" ; ", transform = ::exerciseLine)
                 } + ". ${period.size} séance(s) sur $WEEKS semaines.",
             )
-            targets(period)?.let { append(it) }
+            targets(sessions, period, known)?.let { append(it) }
         }.trim()
     }
 
     /** Même cible que l'écran « Mes records » (règle de l'app), pour que le coach en parte au lieu de la recalculer. */
-    private fun targets(period: List<StrengthSessionEntity>): String? {
-        val targets = StrengthRecords.compute(period).filter { it.target != null }.take(MAX_LIFTS)
+    private fun targets(all: List<StrengthSessionEntity>, period: List<StrengthSessionEntity>, known: StrengthBaseline.Known): String? {
+        // Calculée sur tout l'historique lu : la dernière séance normale peut dater d'avant la période.
+        val from = period.first().date
+        val targets = StrengthRecords.compute(all, known).filter { it.target != null && it.lastDate.toString() >= from }.take(MAX_LIFTS)
         if (targets.isEmpty()) return null
-        return "Cible de la prochaine séance (écran « Mes records », règle de l'app) :\n" + targets.joinToString("\n") { "- ${it.name} : ${it.target}" }
+        return "Cible de la prochaine séance (écran « Mes records », règle de l'app) :\n" + targets.joinToString("\n") { "- ${it.name} : ${it.target?.replace("\n", " / ")}" }
     }
 
+    /** Séances types de l'athlète : le coach s'y réfère au lieu d'inventer un autre programme. Null s'il n'y en a pas. */
+    private fun programs(known: StrengthBaseline.Known): String? =
+        known.programs.filter { !it.archived }.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "Séances types choisies par l'athlète :\n") { p ->
+            "- ${p.title} : " + p.exercises.joinToString(", ") { "${it.name} ${it.sets} s." }
+        }
+
     /** Texte de la section, ou null sans muscu sur la période. */
-    fun describe(sessions: List<StrengthSessionEntity>, today: LocalDate): String? {
+    fun describe(sessions: List<StrengthSessionEntity>, today: LocalDate, known: StrengthBaseline.Known = StrengthBaseline.Known(today)): String? {
         val from = today.minusWeeks(WEEKS)
         val period = sessions.filter { it.date > from.toString() && it.date <= today.toString() }.sortedBy { it.date }
         if (period.isEmpty()) return null
@@ -96,7 +104,8 @@ object StrengthDigest {
                     appendLine("- ${p.name} : ${kg(p.latest)} kg le ${day(p.points.last().first)}$trend (meilleur ${kg(p.best)} kg, ${p.bestSet})")
                 }
             }
-            targets(period)?.let { appendLine(it) }
+            programs(known)?.let { appendLine(it) }
+            targets(sessions, period, known)?.let { appendLine(it) }
             StrengthStats.imbalances(breakdown.muscles).forEach { appendLine("Déséquilibre : $it") }
         }.trim()
     }

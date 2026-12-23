@@ -19,7 +19,10 @@ object TodayStatus {
     enum class Status(val label: String) { OPTIMAL("Optimal"), FAIR("Correct"), ATTENTION("À surveiller"), UNKNOWN("—") }
 
     /** [fraction] : remplissage de l'anneau (0 à 1), null si la valeur manque. */
-    data class Ring(val label: String, val display: String, val fraction: Float?, val domain: Domain, val caption: String?)
+    data class Ring(val label: String, val display: String, val fraction: Float?, val domain: Domain, val caption: String?) {
+        /** Lu par TalkBack en une fois : la valeur avec ce qu'elle mesure, jamais un tiret seul. */
+        val spoken: String get() = listOfNotNull("$label : ${if (fraction == null) "pas de donnée" else display}", caption).joinToString(", ")
+    }
 
     /** [domain] : domaine déjà montré en tête de l'accueil (tuile), pour ne pas répéter la même valeur dessous. */
     data class Contributor(val label: String, val value: String, val status: Status, val note: String? = null, val domain: Domain? = null)

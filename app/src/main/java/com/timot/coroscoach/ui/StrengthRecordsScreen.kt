@@ -20,8 +20,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -54,15 +56,16 @@ internal fun filterRecords(records: List<StrengthRecords.Exercise>, query: Strin
 }
 
 /**
- * Meilleures performances par exercice (toutes les séances en base), à regarder à la salle : cible du jour d'après la
- * dernière séance, 1RM estimé, charge la plus lourde, meilleure charge par nombre de répétitions. Calcul local
+ * Meilleures performances par exercice (toutes les séances en base), à regarder à la salle : cible du jour, la même que
+ * la séance en salle, 1RM estimé, charge la plus lourde, meilleure charge par nombre de répétitions. Calcul local
  * ([StrengthRecords]), sans réseau.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StrengthRecordsScreen(container: AppContainer, onBack: () -> Unit, openSession: () -> Unit) {
-    val records by produceState<List<StrengthRecords.Exercise>?>(null) {
-        value = runCatchingCancellable { StrengthRecords.compute(container.db.strength().all()) }.getOrDefault(emptyList())
+    var attempt by remember { mutableIntStateOf(0) }
+    val records by produceState<Result<List<StrengthRecords.Exercise>>?>(null, attempt) {
+        value = runCatchingCancellable { StrengthRecords.load(container.db, container.settings.current(), container.today()) }
     }
     var filter by rememberSaveable { mutableStateOf("") }
     Scaffold(
@@ -74,7 +77,7 @@ fun StrengthRecordsScreen(container: AppContainer, onBack: () -> Unit, openSessi
             )
         },
     ) { padding ->
-        val list = records
+        val list = records?.getOrNull()
         LazyColumn(
             Modifier.padding(padding),
             contentPadding = PaddingValues(Space.screen),
@@ -88,6 +91,9 @@ fun StrengthRecordsScreen(container: AppContainer, onBack: () -> Unit, openSessi
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            records?.exceptionOrNull()?.let { e ->
+                item { ErrorRetry(e.message ?: e.javaClass.simpleName, onRetry = { attempt++ }) }
             }
             if (list != null && list.isEmpty()) {
                 item {
@@ -103,9 +109,10 @@ fun StrengthRecordsScreen(container: AppContainer, onBack: () -> Unit, openSessi
             }
             item {
                 Text(
-                    "1RM estimé par la formule d'Epley (jusqu'à 15 répétitions), une estimation. Cible : la meilleure série de la dernière séance, " +
-                        "${kg(StrengthRecords.INCREMENT_KG)} kg de plus si elle était à RPE ${StrengthEntry.rpeText(StrengthRecords.PROGRESS_RPE)} ou moins, " +
-                        "sinon une répétition de plus (règle de l'app).",
+                    "1RM estimé par la formule d'Epley (jusqu'à 15 répétitions), une estimation. Cible : celle de « Séance en salle », d'après ta dernière séance normale. " +
+                        "${kg(StrengthRecords.INCREMENT_KG)} kg de plus, ou le pas choisi pour l'exercice, si la série la plus dure était à RPE ${StrengthEntry.rpeText(StrengthRecords.PROGRESS_RPE)} ou moins " +
+                        "(sous ${kg(StrengthRecords.INCREMENT_KG / StrengthRecords.MAX_STEP)} kg, une répétition de plus) ; au-dessus ou sans RPE, une répétition de plus, jusqu'à ce qu'elles valent le pas suivant ; " +
+                        "à RPE 10, la même séance. Des séries plus courtes en fin d'exercice se complètent d'abord (règle de l'app).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

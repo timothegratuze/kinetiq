@@ -53,7 +53,22 @@ class BatchCardTest {
         compose.onNodeWithText("Tout envoyer (1)").performClick()
         assertEquals(listOf(listOf(2L) to emptySet<Long>()), sent.toList())
         compose.onNodeWithText("Tout refuser").performClick()
+        compose.onNodeWithText("Refuser").performClick()
         assertEquals(listOf(2L), rejected.toList())
+    }
+
+    @Test
+    fun `tout refuser - demande confirmation, annuler ne refuse rien`() {
+        show(action(1, "Footing"), action(2, "Seuil"))
+        compose.onNodeWithText("Tout refuser").performClick()
+        compose.onNodeWithText("Refuser les 2 propositions ?").assertExists()
+        assertEquals(emptyList<Long>(), rejected.toList())
+        compose.onNodeWithText("Annuler").performClick()
+        compose.onNodeWithText("Refuser les 2 propositions ?").assertDoesNotExist()
+        assertEquals(emptyList<Long>(), rejected.toList())
+        compose.onNodeWithText("Tout refuser").performClick()
+        compose.onNodeWithText("Refuser").performClick()
+        assertEquals(listOf(1L, 2L), rejected.toList())
     }
 
     @Test

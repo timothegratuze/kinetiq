@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -19,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timot.coroscoach.AppContainer
@@ -102,6 +105,7 @@ fun DashboardScreen(
     /** Séance de muscu série par série, et meilleures performances par exercice. */
     openStrength: () -> Unit = {},
     openStrengthDate: (String) -> Unit = { openStrength() },
+    openGym: () -> Unit = {},
     openRecords: () -> Unit = {},
     /** Réglages (reconnexion COROS quand la session a expiré). */
     openSettings: () -> Unit = {},
@@ -204,11 +208,13 @@ fun DashboardScreen(
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             // Barre fixe : onglets, période, synchro.
-            // Cinq onglets : défilants plutôt que coupés sur deux lignes avec une grande taille de police.
-            // Onglets fixes : les cinq tiennent sur un téléphone, aucun libellé coupé.
+            // Onglets fixes, sans la marge de 16 dp des onglets Material : les cinq libellés restent entiers avec une
+            // grande taille de police.
             TabRow(selectedTabIndex = pager.currentPage) {
                 DashboardTab.entries.forEach { t ->
-                    Tab(selected = tab == t, onClick = { scope.launch { pager.animateScrollToPage(t.ordinal) } }, text = { Text(t.label, maxLines = 1) })
+                    Tab(selected = tab == t, onClick = { scope.launch { pager.animateScrollToPage(t.ordinal) } }, modifier = Modifier.height(48.dp)) {
+                        FitLabel(t.label, style = MaterialTheme.typography.titleSmall)
+                    }
                 }
             }
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -402,8 +408,9 @@ fun DashboardScreen(
                     }
                     SportVolumeCard(selected, activities, strength, weeks, today, colors)
                     if (selected == DashboardStats.SportCategory.STRENGTH) {
+                        Button(onClick = openGym, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Démarrer une séance en salle") }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = openStrength, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Saisir ma séance") }
+                            OutlinedButton(onClick = openStrength, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Saisir ma séance", textAlign = TextAlign.Center) }
                             OutlinedButton(onClick = openRecords, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) { Text("Mes records") }
                         }
                         StrengthMuscleCard(strength, weeks, today, colors)

@@ -174,7 +174,7 @@ object Prompts {
         """.trimIndent()
         val freeStrength = """
             ## Séances de muscu libres
-            - Sans programme, COROS ne nomme pas les exercices (« Whole Body ») : quand l'athlète décrit ce qu'il a fait, appelle get_strength_session pour la date, fais correspondre ses exercices aux séries enregistrées (ordre, nombre de séries, changements de charge), puis label_strength_session. En cas d'écart de nombre de séries, demande avant d'enregistrer.
+            - Sans programme, COROS ne nomme pas les exercices (au mieux la zone : « Chest », « Legs/Hips ») : quand l'athlète décrit ce qu'il a fait, appelle get_strength_session pour la date, fais correspondre ses exercices aux séries enregistrées (ordre, nombre de séries, changements de charge), puis label_strength_session. En cas d'écart de nombre de séries, demande avant d'enregistrer.
             - Programme lancé sur la montre mais pas suivi (l'athlète a fait défiler les étapes en faisant d'autres exercices) : COROS garde les exercices, répétitions et charges prévus. Lis la séance (get_strength_session : séries du programme dans l'ordre), puis déclare TOUS les exercices dans cet ordre, ceux du programme réellement faits compris (sous leur nom, sans reps ni weight_kg : la montre a leurs valeurs) ; pour les exercices remplacés, reps et weight_kg réels, à demander s'ils manquent. Ses exercices remplacent le programme.
         """.trimIndent()
         val freeSession = """

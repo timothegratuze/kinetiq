@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
@@ -154,6 +155,7 @@ fun ChatScreen(
     val actions by remember(conversationId) { container.db.actions().observe(conversationId) }.collectAsStateWithLifecycle(emptyList())
     val running by container.runner.running.collectAsStateWithLifecycle()
     val busy = conversationId in running
+    val stoppable by container.runner.stoppable.collectAsStateWithLifecycle()
     val items = remember(messages, actions) { buildItems(messages, actions) }
     val listState = rememberLazyListState()
     var input by rememberSaveable { mutableStateOf(initialDraft.orEmpty()) }
@@ -240,7 +242,8 @@ fun ChatScreen(
                     }
                 }
                 // Tour interrompu (quota, réseau, COROS) : relance en un tap dans la carte de l'échec, sans retaper le message.
-                val failed = (items.lastOrNull() as? ChatItem.Message)?.message?.let { it.role == Role.EVENT && Events.isFailure(it.content) } == true
+                val failed = (items.lastOrNull() as? ChatItem.Message)?.message
+                    ?.let { it.role == Role.EVENT && (Events.isFailure(it.content) || it.content == Events.STOPPED) } == true
                 items(items, key = { it.key }) { item ->
                     when (item) {
                         is ChatItem.Message -> MessageBubble(
@@ -317,14 +320,20 @@ fun ChatScreen(
                     placeholder = { Text("Message au coach") },
                     maxLines = 5,
                 )
-                IconButton(
-                    enabled = input.isNotBlank() && !busy && !consentMissing,
-                    onClick = {
-                        follow = true
-                        container.runner.send(conversationId, input.trim())
-                        input = ""
-                    },
-                ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Envoyer") }
+                if (conversationId in stoppable) {
+                    IconButton(onClick = { container.runner.stop(conversationId) }) {
+                        Icon(Icons.Filled.Stop, contentDescription = "Arrêter la réponse")
+                    }
+                } else {
+                    IconButton(
+                        enabled = input.isNotBlank() && !busy && !consentMissing,
+                        onClick = {
+                            follow = true
+                            container.runner.send(conversationId, input.trim())
+                            input = ""
+                        },
+                    ) { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Envoyer") }
+                }
             }
         }
     }
@@ -343,8 +352,19 @@ private fun MessageBubble(message: MessageEntity, showModel: Boolean, onRetry: (
                 SelectionContainer { Text(text, Modifier.padding(Space.m)) }
             }
         }
-        // Échec à relancer ([onRetry], dernier élément de la discussion) : carte visible, icône et bouton dedans.
-        Role.EVENT -> if (onRetry != null) {
+        // Réponse arrêtée par l'athlète, dernier élément de la discussion : discret, relance possible.
+        Role.EVENT -> if (onRetry != null && text == Events.STOPPED) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                Text(
+                    text,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f, fill = false).padding(start = Space.xs),
+                )
+                TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = Space.touch)) { Text("Relancer le coach") }
+            }
+            // Échec à relancer ([onRetry], dernier élément de la discussion) : carte visible, icône et bouton dedans.
+        } else if (onRetry != null) {
             Surface(
                 color = MaterialTheme.colorScheme.errorContainer,
                 shape = KShapes.field,
@@ -529,7 +549,18 @@ internal fun BatchCard(
 ) {
     var excluded by rememberSaveable { mutableStateOf(emptySet<Long>()) }
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
+    var confirmReject by rememberSaveable { mutableStateOf(false) }
     val pending = actions.filter { it.status == ActionStatus.PENDING }
+    if (confirmReject && pending.isNotEmpty()) {
+        // Un refus ne se reprend pas : une semaine entière peut avoir demandé jusqu'à 30 min au modèle approfondi.
+        ConfirmDialog(
+            title = if (pending.size > 1) "Refuser les ${pending.size} propositions ?" else "Refuser cette proposition ?",
+            text = "Rien ne part vers COROS. Pour les retrouver, il faudra les redemander au coach.",
+            confirmLabel = "Refuser",
+            onConfirm = { pending.forEach { onReject(it.id) } },
+            onDismiss = { confirmReject = false },
+        )
+    }
     val chosen = pending.count { it.id !in excluded }
     Card(
         modifier = Modifier.fillMaxWidth().animateContentSize(),
@@ -589,7 +620,7 @@ internal fun BatchCard(
                         onClick = { onApprove(pending.map { it.id }, pending.map { it.id }.filter { it in excluded }.toSet()) },
                         enabled = enabled && chosen > 0,
                     ) { Text(if (chosen == pending.size) "Tout envoyer ($chosen)" else "Envoyer la sélection ($chosen)") }
-                    OutlinedButton(onClick = { pending.forEach { onReject(it.id) } }, enabled = enabled) { Text("Tout refuser") }
+                    OutlinedButton(onClick = { confirmReject = true }, enabled = enabled) { Text("Tout refuser") }
                 }
             }
         }

@@ -22,6 +22,7 @@ import com.timot.coroscoach.data.db.MemoryEntity
 import com.timot.coroscoach.data.db.MessageEntity
 import com.timot.coroscoach.data.db.RaceEntity
 import com.timot.coroscoach.data.db.Role
+import com.timot.coroscoach.data.db.StrengthProgramEntity
 import com.timot.coroscoach.data.db.StrengthSessionEntity
 import com.timot.coroscoach.data.db.WellnessEntity
 import kotlinx.coroutines.runBlocking
@@ -53,6 +54,7 @@ class BackupTest {
         source.metrics().upsert(DailyMetricEntity("2026-10-14", hrv = 83, sleepMinutes = 490))
         source.metrics().upsertActivities(listOf(ActivityLogEntity("1", "2026-10-13", "Outdoor Run", "3 x 2000 m", 4156)))
         source.strength().upsert(listOf(StrengthSessionEntity("2", "2026-10-11", tonnageKg = 4980.0, sets = 24, reps = 220, bodyweightSets = 8)))
+        source.programs().insert(StrengthProgramEntity(title = "Jambes", exercises = "[]", days = "2026-10-04,2026-10-11", createdAt = 5, updatedAt = 10))
         val frameId = source.frames().insert(PlanFrameEntity(raceName = "CROS DE VAISE 10 km", raceDate = "2026-10-18", distance = "TEN_K", startDate = "2026-08-10", runDays = 4, baseKm = 30.0, peakKm = 38.0))
         source.frames().insertWeeks(listOf(FrameWeekEntity(frameId, "2026-08-10", "BASE", targetKm = 30.0, longRunMaxMin = 80, keys = "THRESHOLD,LONG", why = "Base")))
         val conv = source.conversations().insert(ConversationEntity(title = "Vaise"))
@@ -72,6 +74,14 @@ class BackupTest {
         assertEquals("Sub 40 au 10 km", target.profile().get()!!.goals)
         assertEquals(490, target.metrics().get("2026-10-14")!!.sleepMinutes)
         assertEquals(4980.0, target.strength().all().single().tonnageKg, 0.001)
+        // Séance type : ajoutée une fois ; modifiée ici depuis, elle n'est pas ramenée à l'ancienne version. Jours suivis réunis.
+        target.programs().update(target.programs().all().single().copy(title = "Jambes du mardi", days = "2026-10-11,2026-10-18", updatedAt = 20))
+        manager.import(text, applySettings = false)
+        assertEquals("Jambes du mardi" to "2026-10-04,2026-10-11,2026-10-18", target.programs().all().single().let { it.title to it.days })
+        // Plus récente dans le fichier : c'est elle qui gagne, sans perdre les jours d'ici.
+        target.programs().update(target.programs().all().single().copy(updatedAt = 3))
+        manager.import(text, applySettings = false)
+        assertEquals("Jambes" to "2026-10-04,2026-10-11,2026-10-18", target.programs().all().single().let { it.title to it.days })
         assertEquals(null, target.races().all().single().briefConversationId)
         // Charpente : active, rattachée à la course de cette base, avec ses semaines.
         val frame = target.frames().active()!!

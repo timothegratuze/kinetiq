@@ -52,6 +52,7 @@ import com.timot.coroscoach.agent.AgentMode
 import com.timot.coroscoach.agent.BlockReview
 import com.timot.coroscoach.agent.Starters
 import com.timot.coroscoach.agent.LoadMonitor
+import com.timot.coroscoach.agent.PlanRules
 import com.timot.coroscoach.agent.StrengthParser
 import com.timot.coroscoach.agent.TodayStatus
 import com.timot.coroscoach.agent.RaceDetector
@@ -81,6 +82,7 @@ fun ConversationsScreen(
     openJournal: () -> Unit,
     openDebrief: (String) -> Unit,
     openStrength: (String) -> Unit = {},
+    openGym: () -> Unit = {},
     openRaces: () -> Unit,
     openStarter: (AgentMode) -> Unit,
     openAllConversations: () -> Unit = {},
@@ -103,6 +105,7 @@ fun ConversationsScreen(
     val activities by remember(since) { container.db.metrics().observeActivitiesSince(since) }.collectAsStateWithLifecycle(emptyList())
     val debriefs by remember(since) { container.db.debriefs().observeSince(since) }.collectAsStateWithLifecycle(emptyList())
     val strength by remember(since) { container.db.strength().observeSince(since) }.collectAsStateWithLifecycle(emptyList())
+    val gym by container.gym.session.collectAsStateWithLifecycle()
     val readRecovery by container.readings.recovery.collectAsStateWithLifecycle()
     val status = remember(todayCheck, todayWellness, metrics, activities, debriefs, strength, date, readRecovery) {
         val day = date
@@ -142,6 +145,8 @@ fun ConversationsScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Séance en salle commencée : à reprendre d'un geste, avant tout le reste.
+            gym?.let { s -> item(key = "gym") { GymInProgressCard(s, date, openGym) } }
             // Sans accord d'envoi des données, le coach ne répond pas : dernière étape de la configuration.
             val consentMissing = settings?.aiConsent == false
             if (!hasKey || auth != CorosAuthState.Connected || consentMissing) {
@@ -186,6 +191,7 @@ fun ConversationsScreen(
                     onJournal = openJournal,
                     openChat = openChat,
                     analyzing = todayCheck?.conversationId?.let { it in running } == true,
+                    onGym = openGym.takeIf { gym == null && status.workouts.any(PlanRules::strengthTitle) && strength.none { it.date == today } },
                 ) {
                     QuickPulls(pull)
                 }

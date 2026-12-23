@@ -28,7 +28,7 @@ object MuscleFreshness {
         UPPER("Haut du corps", false),
     }
 
-    private fun zonesOf(group: MuscleGroup): List<Zone> = when (group) {
+    internal fun zonesOf(group: MuscleGroup): List<Zone> = when (group) {
         MuscleGroup.QUADS -> listOf(Zone.QUADS)
         MuscleGroup.POSTERIOR -> listOf(Zone.POSTERIOR)
         MuscleGroup.CALVES -> listOf(Zone.CALVES)

@@ -221,8 +221,9 @@ class CoachAgent(
             val consult = response.toolCalls.firstOrNull { it.name == Prompts.CONSULT_DEEP }?.takeIf { ToolScope.allowsDeep(mode) }
             // Une écriture n'est acceptée que si son schéma a été envoyé à cet appel (chargé avant cette réponse).
             val sent = loaded.toSet()
+            val reads = readTogether(conversationId, response, kinds)
             for (call in response.toolCalls) {
-                val result = when (call.name) {
+                val result = reads[call.id] ?: when (call.name) {
                     Prompts.CONSULT_DEEP -> if (ToolScope.allowsDeep(mode)) "Transmis au modèle approfondi."
                     else "Erreur : outil indisponible dans ce mode. Propose toi-même les ajustements des prochains jours."
                     Prompts.LOAD_WRITE_TOOLS -> loadWrite(call, writeDefs.keys, loaded)
@@ -394,8 +395,10 @@ class CoachAgent(
         // Muscu des 4 semaines (exercices, séries par groupe, 1RM estimé) ; au check-in (modèle léger), version courte :
         // dernière séance et cible de la prochaine, de quoi trancher la muscu du jour. Rien au débrief d'une course ou d'un vélo.
         val strengthText = if (mode == AgentMode.DEBRIEF) null else runCatchingCancellable {
-            val sessions = db.strength().since(today.minusWeeks(StrengthDigest.WEEKS).toString())
-            val digest = if (mode == AgentMode.CHECKIN) StrengthDigest.brief(sessions, today) else StrengthDigest.describe(sessions, today)
+            // Tout l'historique : la cible donnée au coach est celle de l'écran « Mes records ».
+            val sessions = db.strength().all()
+            val known = StrengthBaseline.load(db, s, today)
+            val digest = if (mode == AgentMode.CHECKIN) StrengthDigest.brief(sessions, today, known) else StrengthDigest.describe(sessions, today, known)
             // Cible de la semaine (priorité et séances réglées par l'athlète, sinon défaut de l'app), même sans muscu récente.
             val week = db.frames().active()?.let { f -> db.frames().weeks(f.id).firstOrNull { it.weekStart == PlanRules.monday(today).toString() } }
             listOfNotNull(StrengthTarget.line(StrengthTarget.preference(s.strengthPriority, s.strengthSessions), week), digest).joinToString("\n")
@@ -628,12 +631,13 @@ class CoachAgent(
                 }
                 // Outils toujours exécutés, même au dernier appel (le modèle peut ignorer « sans outil ») :
                 // ses propositions ne sont pas perdues, elles restent à valider.
+                val reads = readTogether(conversationId, response, kinds)
                 for (call in response.toolCalls) {
                     db.messages().insert(
                         MessageEntity(
                             conversationId = conversationId,
                             role = Role.TOOL,
-                            content = executeTool(conversationId, call, kinds, truncated = response.truncated),
+                            content = reads[call.id] ?: executeTool(conversationId, call, kinds, truncated = response.truncated),
                             toolCallId = call.id,
                             toolName = call.name,
                             hidden = true,
@@ -768,6 +772,16 @@ class CoachAgent(
             putJsonArray("required") { add(JsonPrimitive("brief")) }
         },
     )
+
+    /**
+     * Lectures COROS demandées dans une même réponse, faites ensemble (au plus [COROS_PARALLEL]) au lieu d'une par une :
+     * résultat par numéro d'appel. Les autres outils (app, propositions) restent exécutés dans l'ordre par la boucle.
+     */
+    private suspend fun readTogether(conversationId: Long, response: LlmResponse, kinds: Map<String, ToolCatalog.Kind>): Map<String, String> {
+        val reads = response.toolCalls.filter { kinds[it.name] == ToolCatalog.Kind.READ && it.name !in localTools.names }.distinctBy { it.id }
+        if (reads.size < 2) return emptyMap()
+        return reads.map { it.id }.zip(reads.mapInParallel { executeTool(conversationId, it, kinds, truncated = response.truncated) }).toMap()
+    }
 
     private suspend fun executeTool(
         conversationId: Long,

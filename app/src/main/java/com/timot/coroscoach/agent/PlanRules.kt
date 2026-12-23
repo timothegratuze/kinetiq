@@ -94,6 +94,8 @@ object PlanRules {
         /** Séances du calendrier COROS à partir d'aujourd'hui ; null s'il n'a pas pu être lu. */
         val planned: List<PlanRow>?,
         val races: List<RaceEntity>,
+        /** Dernier jour du calendrier COROS vraiment lu, quand une relecture plus loin a échoué ; null : tout est lu. */
+        val plannedUntil: LocalDate? = null,
         /** Allure moyenne des courses des 4 dernières semaines (s/km), pour les sections au temps. */
         val runPaceSec: Double? = null,
         /** Charge COROS par minute de course, pour estimer celle d'une séance proposée. */
@@ -127,6 +129,9 @@ object PlanRules {
 
     const val MAX_DAYS_AHEAD = 90L
     const val LONG_RUN_RISE = 1.10
+
+    /** Semaines avec une course prévue, dans les 30 jours avant une séance lointaine, à partir desquelles le calendrier dit la progression. */
+    private const val PLANNED_WEEKS = 3
 
     /** Reprise (aucune course depuis 30 jours) : historique regardé pour retrouver une référence. */
     const val RETURN_HISTORY_DAYS = 90L
@@ -274,7 +279,10 @@ object PlanRules {
     fun strengthName(name: String): Boolean = STRENGTH.containsMatchIn(name)
 
     /** Séance du calendrier COROS lue comme de la muscu : catégorie de l'onglet Plan, ou nom de séance de force. */
-    fun strengthRow(row: PlanRow): Boolean = PlanView.category(row) == DashboardStats.SportCategory.STRENGTH || strengthName(row.title)
+    fun strengthRow(row: PlanRow): Boolean = strengthTitle(row.title)
+
+    /** Comme [strengthRow], d'après le seul nom : accueil, widget et Plan proposent « Démarrer » pour les mêmes séances. */
+    fun strengthTitle(title: String): Boolean = PlanView.category(title) == DashboardStats.SportCategory.STRENGTH || strengthName(title)
 
     /**
      * Charge projetée de la muscu jambes prévue : séances du calendrier ([rows], datées) et propositions en attente
@@ -464,12 +472,13 @@ object PlanRules {
 
     /**
      * Muscu jambes lourde à moins de [STRENGTH_TAPER_DAYS_A] + 1 jours d'une course A ou [STRENGTH_TAPER_DAYS_B] + 1 jours
-     * d'une course B : bloquée. Haut du corps, gainage et mobilité passent. Séance déjà prévue (déplacée, modifiée), nom
-     * ambigu ou séance de la bibliothèque (contenu inconnu) : vigilance.
+     * d'une course B : bloquée, séance de la bibliothèque COROS comprise quand son nom le dit. Haut du corps, gainage et
+     * mobilité passent. Séance déjà prévue (déplacée, modifiée), nom ambigu ou séance de la bibliothèque au contenu
+     * inconnu : vigilance.
      */
     private fun strength(p: Proposed, f: Facts): List<Violation> {
         val library = !p.strength
-        if (!library && LIGHT_STRENGTH.containsMatchIn(p.name) && !HEAVY_STRENGTH.containsMatchIn(p.name)) return emptyList()
+        if (LIGHT_STRENGTH.containsMatchIn(p.name) && !HEAVY_STRENGTH.containsMatchIn(p.name)) return emptyList()
         // Haut du corps (nom lisible) : libre avant une course.
         if (p.legs == false) return emptyList()
         return f.races.filter { it.priority != RacePriority.C && !it.dismissed }.mapNotNull { race ->
@@ -481,7 +490,8 @@ object PlanRules {
             val rule = "dernière muscu jambes lourde au moins ${STRENGTH_TAPER_DAYS_A + 1} jours avant une course A, " +
                 "${STRENGTH_TAPER_DAYS_B + 1} jours avant une course B (choix de l'athlète) ; haut du corps, gainage et mobilité restent possibles."
             when {
-                library -> soft("Séance de la bibliothèque $whenText : si c'est de la muscu jambes lourde, $rule")
+                // Nom qui le dit clairement (« Muscu jambes ») : bloquée comme une autre ; sinon le contenu reste inconnu.
+                library && (p.legs != true || LIGHT_STRENGTH.containsMatchIn(p.name)) -> soft("Séance de la bibliothèque $whenText : si c'est de la muscu jambes lourde, $rule")
                 p.replaces != null -> soft("Muscu jambes lourde $whenText (séance déjà prévue, déplacée ou modifiée) : $rule")
                 p.legs == null -> soft("Séance « ${p.name} » $whenText : si elle charge les jambes, $rule")
                 else -> hard("Muscu jambes lourde $whenText : $rule")
@@ -683,6 +693,33 @@ object PlanRules {
         return others.firstOrNull { it.date == other && it.sport == Sport.RUN && it.key }?.let { !it.intense && plainLong(it.name) } ?: false
     }
 
+    /** Sortie longue de référence d'une séance : [km], prévue le [plannedOn] (null : déjà courue), hausse permise [rise]. */
+    private class LongReference(val km: Double, val plannedOn: LocalDate?, val rise: Double)
+
+    /**
+     * Plus longue course avant la séance du [date] : celles des 30 derniers jours, et celles prévues d'ici là, dans les
+     * 30 jours qui la précèdent (à cette date, elles auront été courues : un plan qui monte de 10 % par semaine n'est
+     * pas jugé sur la seule semaine faite). Séance à plus de 30 jours dont les semaines d'avant ne sont pas encore
+     * planifiées (moins de [PLANNED_WEEKS] avec une course) : +10 % par semaine d'ici là, comme en reprise. Un footing
+     * prévu seul ne dit rien de la progression à venir. Une compétition à venir ne sert jamais de référence : un marathon
+     * au calendrier ne relève pas le plafond des sorties qui le suivent. Null sans course depuis 30 jours (reprise).
+     */
+    private fun longReference(date: LocalDate, f: Facts, planned: List<PlanRow>, others: List<Proposed>): LongReference? {
+        val done = f.done.filter { it.run && !it.date.isBefore(f.today.minusDays(30)) && it.date.isBefore(f.today) }
+            .maxOfOrNull { it.km }?.takeIf { it > 0 } ?: return null
+        val from = maxOf(f.today, date.minusDays(30))
+        val ahead = planned.filter(::isRun).mapNotNull { r -> r.isoDate?.let { LocalDate.parse(it) to rowKm(r, f) } } +
+            others.filter { it.sport == Sport.RUN }.map { it.date to (it.km ?: 0.0) }
+        val before = ahead.filter { (d, km) -> !d.isBefore(from) && d.isBefore(date) && km > 0 }
+        val next = before.filterNot { (d, _) -> f.races.any { !it.dismissed && it.date == d.toString() } }.maxByOrNull { it.second }
+        if (from.isAfter(f.today) && before.distinctBy { monday(it.first) }.size < PLANNED_WEEKS) {
+            val weeks = (java.time.temporal.ChronoUnit.DAYS.between(f.today, date) / 7).toInt()
+            val steady = LongReference(done, null, LONG_RUN_RISE.pow(weeks))
+            return next?.let { LongReference(it.second, it.first, LONG_RUN_RISE) }?.takeIf { it.km * it.rise > steady.km * steady.rise } ?: steady
+        }
+        return if (next != null && next.second > done) LongReference(next.second, next.first, LONG_RUN_RISE) else LongReference(done, null, LONG_RUN_RISE)
+    }
+
     /** Règles appliquées à [p], les [others] propositions en attente comptant comme déjà prévues. HARD d'abord. */
     fun check(p: Proposed, others: List<Proposed>, f: Facts): List<Violation> {
         val date = p.date
@@ -701,6 +738,7 @@ object PlanRules {
         if (p.sport != Sport.RUN) return listOf(soft(UNKNOWN_SPORT))
         val out = mutableListOf<Violation>()
         if (f.planned == null) out += soft("Calendrier COROS non lu : les séances déjà prévues ne sont pas comptées.")
+        f.plannedUntil?.takeIf { date.isAfter(it) }?.let { out += soft("Calendrier COROS lu jusqu'au ${day(it)} seulement : les séances prévues après ne sont pas comptées.") }
         if (p.km == null) out += soft("Distance non vérifiable (section libre, au dénivelé ou sans allure) : volume et sortie longue non contrôlés.")
 
         if (p.key) {
@@ -728,21 +766,25 @@ object PlanRules {
 
         val km = p.km
         val replacedKm = replacedRow?.let { rowKm(it, f) } ?: 0.0
-        val longest = f.done.filter { it.run && !it.date.isBefore(date.minusDays(30)) && it.date.isBefore(f.today) }.maxOfOrNull { it.km }
-        if (km != null && longest != null && longest > 0 && km > replacedKm) {
+        val reference = longReference(date, f, planned, others)
+        if (km != null && reference != null && km > replacedKm) {
+            val known = reference.plannedOn?.let { "la plus longue prévue d'ici là (${reference.km.fr(1)} km le ${day(it)})" }
             if (simulation(p, f)) {
                 // Simulation de backyard : une boucle de plus que la plus longue sortie, au lieu de 10 %.
-                val limit = max(longest * LONG_RUN_RISE, longest + Backyard.LOOP_KM + SIMULATION_SLACK_KM)
+                val limit = max(reference.km * reference.rise, reference.km + Backyard.LOOP_KM + SIMULATION_SLACK_KM)
                 if (km > limit) {
                     out += hard(
-                        "Simulation de ${km.fr(1)} km : plus d'une boucle au-dessus de la plus longue sortie des 30 derniers jours " +
-                            "(${longest.fr(1)} km). Reste sous ${limit.fr(1)} km, soit une boucle de plus à la fois.",
+                        "Simulation de ${km.fr(1)} km : plus d'une boucle au-dessus de " +
+                            (known ?: "la plus longue sortie des 30 derniers jours (${reference.km.fr(1)} km)") +
+                            ". Reste sous ${limit.fr(1)} km, soit une boucle de plus à la fois.",
                     )
                 }
-            } else if (km > longest * LONG_RUN_RISE) {
+            } else if (km > reference.km * reference.rise) {
+                val later = if (reference.rise > LONG_RUN_RISE) " par semaine d'ici là" else ""
                 out += hard(
-                    "Sortie de ${km.fr(1)} km : plus de 10 % au-dessus de la plus longue des 30 derniers jours (${longest.fr(1)} km), " +
-                        "le pic le plus lié aux blessures (Frandsen 2025). Reste sous ${(longest * LONG_RUN_RISE).fr(1)} km.",
+                    "Sortie de ${km.fr(1)} km : plus de 10 %$later au-dessus de " +
+                        (known ?: "la plus longue des 30 derniers jours (${reference.km.fr(1)} km)") +
+                        ", le pic le plus lié aux blessures (Frandsen 2025). Reste sous ${(reference.km * reference.rise).fr(1)} km.",
                 )
             }
         } else if (km != null && km > replacedKm && f.done.none { it.run && it.km > 0 && !it.date.isBefore(f.today.minusDays(30)) && it.date.isBefore(f.today) }) {
@@ -793,7 +835,8 @@ object PlanRules {
         }
         val rises = buildList {
             if (ref > 0 && volume > ref * 1.05) add("volume")
-            if (longest != null && weeks[0].longest > longest) add("sortie longue")
+            // Face aux semaines d'avant : une autre sortie prévue la même semaine n'efface pas la hausse.
+            if (longReference(start, f, planned, others)?.let { weeks[0].longest > it.km } == true) add("sortie longue")
             if (weeks[0].keys > weeks.subList(1, 4).map { it.keys }.average()) add("intensité")
         }
         if (rises.size >= 2 && (delta > 0 || p.key)) {

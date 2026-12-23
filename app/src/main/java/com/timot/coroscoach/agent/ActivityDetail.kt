@@ -106,6 +106,8 @@ object LapAnalysis {
         val verticalRatioTenths: Int? = null,
         /** FC maximale du tour (`maxHr`). */
         val maxHr: Int? = null,
+        /** Sorte de tour (`mode`, absent avant le 17/12/2026) : 0 automatique, 1 manuel, sinon étape ([STEP_MODES]). */
+        val mode: Int = 0,
     ) {
         /** Vitesse corrigée du dénivelé (m/min), ou brute à défaut. */
         val speed: Double? get() = (adjustedPaceSec ?: paceSec)?.takeIf { it > 0 }?.let { 60_000.0 / it }
@@ -148,7 +150,7 @@ object LapAnalysis {
     /**
      * Groupes de tours par type, constatés le 20/10/2026 : 10 = au km, 11 et 12 = tranches de 5 et 10 km, -1 = séance
      * entière, 2 = tours de la montre (étapes d'une séance structurée, tours manuels). Sur une séance structurée, les
-     * tranches reprennent les étapes sans distance ni allure.
+     * tranches reprennent les étapes sans distance ni allure. Depuis le 17/12/2026, COROS ne donne plus que -1 et 2.
      */
     fun groups(text: String): Map<Int, List<Lap>> {
         val groups = lapGroups(text) ?: return emptyMap()
@@ -171,6 +173,7 @@ object LapAnalysis {
                     oscillationMm = lap.int("strideHeight")?.takeIf { it > 0 },
                     verticalRatioTenths = lap.int("strideRatio")?.takeIf { it > 0 },
                     maxHr = lap.int("maxHr")?.takeIf { it > 0 },
+                    mode = lap.int("mode") ?: 0,
                 )
             }
             type to laps
@@ -184,10 +187,10 @@ object LapAnalysis {
     }
 
     /**
-     * Réponse de tours exploitable : JSON avec sa liste `lapGroups`, vide comprise. Sinon (message, réponse tronquée),
-     * rien n'est gardé : la séance reste à lire, au lieu d'être figée sans tours ni foulée.
+     * Réponse de tours exploitable : JSON avec sa liste `lapGroups`, vide comprise. Sinon (message, réponse tronquée,
+     * séance pas encore finie), rien n'est gardé : la séance reste à lire, au lieu d'être figée sans tours ni foulée.
      */
-    fun readable(text: String): Boolean = lapGroups(text) != null
+    fun readable(text: String): Boolean = !LiveActivity.inProgress(text) && lapGroups(text) != null
 
     /** Séance récente gardée sans tours : relue, COROS ne les donnant pas toujours le soir même. */
     const val REREAD_DAYS = 7L
@@ -195,8 +198,14 @@ object LapAnalysis {
     /** Tours vides : aucune distance ni allure (groupe recopié sans mesures). */
     fun isBlank(laps: List<Lap>): Boolean = laps.isNotEmpty() && laps.none { it.distanceM > 0 || it.paceSec != null }
 
-    /** Tours de la montre réglée sur un tour par km (sortie libre) : la plupart font 1 km. */
-    private fun isKmAutoLap(laps: List<Lap>): Boolean = laps.size >= 2 && laps.count { it.distanceM in 950.0..1050.0 } * 2 >= laps.size
+    /** Étapes d'une séance structurée : travail, repos, échauffement, retour au calme. */
+    private val STEP_MODES = 2..5
+
+    private fun hasSteps(laps: List<Lap>): Boolean = laps.any { it.mode in STEP_MODES }
+
+    /** Tours de la montre réglée sur un tour par km (sortie libre) : la plupart font 1 km, et ce ne sont pas des étapes (6 x 1000 m). */
+    private fun isKmAutoLap(laps: List<Lap>): Boolean =
+        laps.size >= 2 && !hasSteps(laps) && laps.count { it.distanceM in 950.0..1050.0 } * 2 >= laps.size
 
     /** Tours à garder en base ; vide (« ») quand COROS n'en donne aucun, pour ne pas les relire à chaque synchro. */
     fun store(laps: List<Lap>): String = if (laps.isEmpty()) "" else encode(laps)
@@ -210,8 +219,9 @@ object LapAnalysis {
 
     /**
      * Tours au km, et tours de la séance structurée : le groupe hors km, tranches et séance entière le plus fourni,
-     * mesures comprises, gardé seulement s'il contient des répétitions (sinon les tours au km suffisent). Sortie libre
-     * (constaté le 21/10/2026) : pas de tours au km (type 10), mais des tours de la montre d'un km (type 2), pris à la place.
+     * mesures comprises, gardé s'il contient des répétitions (sinon les tours au km suffisent) ou s'il n'y a que lui : depuis
+     * le 17/12/2026, plus de tours au km sur une séance structurée. Sortie libre (constaté le 21/10/2026) : pas de tours
+     * au km (type 10), mais des tours de la montre d'un km (type 2), pris à la place.
      */
     fun split(text: String): Pair<List<Lap>, List<Lap>> {
         val groups = groups(text)
@@ -219,12 +229,13 @@ object LapAnalysis {
         val structured = groups.filterKeys { it !in setOf(10, 11, 12, -1) }.values
             .filter { g -> g.count { it.distanceM > 0 && it.paceSec != null } * 2 >= g.size }
             .maxByOrNull { it.size }
-            ?.takeIf { workLaps(it).isNotEmpty() }
+            ?.takeIf { workLaps(it).isNotEmpty() || (km.isEmpty() && hasSteps(it)) }
             .orEmpty()
         return km to structured
     }
 
     private fun pace(sec: Double): String = Pace.format(sec)
+    private fun length(m: Double): String = if (m < 1000) "${(m / 10).roundToInt() * 10} m" else "${(m / 1000).fr(1)} km"
     private fun pct(v: Double): String = "%+.1f".format(Locale.FRENCH, v) + " %"
 
     /**
@@ -301,7 +312,7 @@ object LapAnalysis {
     fun isContinuous(kmLaps: List<Lap>, structured: List<Lap>): Boolean = workLaps(structured).isEmpty() && kmWorkLaps(kmLaps).isEmpty()
 
     /**
-     * Analyse : [laps] = tours au km (type 10) ; [structured] = tours de la séance (fractionné), s'il y en a.
+     * Analyse : [kmLaps] = tours au km (type 10) ; [structured] = étapes de la séance, s'il y en a.
      * [isKey] : séance clé (pas d'indice d'efficacité, réservé aux footings stables). [title] et [run] : repère
      * VO2max d'une séance de VMA en course.
      */
@@ -366,6 +377,10 @@ object LapAnalysis {
             lines += "Tours : " + kmLaps.filter { it.distanceM >= 900 }.joinToString(" · ") { l ->
                 listOfNotNull(l.paceSec?.let { pace(it) }, l.hr?.let { "$it" }).joinToString(" ")
             } + " (allure/km FC)"
+        } else if (structured.size >= 2) {
+            lines += "Étapes : " + structured.filter { it.distanceM > 0 }.joinToString(" · ") { l ->
+                listOfNotNull(length(l.distanceM), l.paceSec?.let { pace(it) }, l.hr?.let { "$it" }).joinToString(" ")
+            } + " (distance, allure/km, FC)"
         }
         return if (lines.isEmpty()) null else Result(lines, efficiency, decoupling, work)
     }
@@ -392,7 +407,7 @@ class ActivityDetailSync(private val mcp: CorosMcpClient, private val db: CoachD
         val (km, structured) = kmAndStructured(laps)
         val isKey = KeySession.matches(activity.title, activity.durationSeconds, true)
         val continuous = LapAnalysis.isContinuous(km, structured) && !RunningForm.isIntervalTitle(activity.title)
-        db.runningForm().upsert(RunningForm.from(activity, km, continuous && !isKey, continuous))
+        db.runningForm().upsert(RunningForm.from(activity, km, continuous && !isKey, continuous, structured))
     }
 
     /** Fractionnés antérieurs du même sport dont les tours sont gardés (6 derniers mois). */
@@ -405,26 +420,40 @@ class ActivityDetailSync(private val mcp: CorosMcpClient, private val db: CoachD
             .mapNotNull { d -> LapAnalysis.workLaps(LapAnalysis.decode(d.laps)).takeIf { it.isNotEmpty() }?.let { SameSession.Previous(d.date, it) } }
     }
 
-    /** Ligne « Même séance que le… » insérée avant la liste des tours. */
+    /** Ligne « Même séance que le… » insérée avant la liste des tours ou des étapes. */
     private fun withComparison(lines: List<String>, comparison: String?): String {
         if (comparison == null) return lines.joinToString("\n")
-        val at = lines.indexOfFirst { it.startsWith("Tours :") }.takeIf { it >= 0 } ?: lines.size
+        val at = lines.indexOfFirst { it.startsWith("Tours :") || it.startsWith("Étapes :") }.takeIf { it >= 0 } ?: lines.size
         return (lines.take(at) + comparison + lines.drop(at)).joinToString("\n")
     }
 
+    /** Lecture d'une séance : gardée en base, encore en cours sur la montre (rien n'est gardé), ou COROS sans réponse. */
+    sealed interface Reading {
+        data class Done(val detail: ActivityDetailEntity) : Reading
+        data object InProgress : Reading
+        data object Unavailable : Reading
+    }
+
+    /** Détail d'une séance ([read]) ; null si elle n'est pas finie ou si COROS ne répond pas. */
+    suspend fun fetch(activity: ActivityLogEntity, force: Boolean = false): ActivityDetailEntity? =
+        (read(activity, force) as? Reading.Done)?.detail
+
     /**
      * Détail d'une séance : lu dans COROS s'il manque (1 appel, + 1 pour les tours en course et vélo). [force] : relu
-     * et analysé de nouveau (séance étiquetée par le coach).
+     * et analysé de nouveau (séance étiquetée par le coach, mesures changées dans COROS).
      */
-    suspend fun fetch(activity: ActivityLogEntity, force: Boolean = false): ActivityDetailEntity? {
-        if (!force) db.details().get(activity.labelId)?.let { return it }
-        val text = SUMMARY_TOOLS.firstNotNullOfOrNull { call(it, activity) } ?: return null
+    suspend fun read(activity: ActivityLogEntity, force: Boolean = false): Reading {
+        if (!force) db.details().get(activity.labelId)?.let { return Reading.Done(it) }
+        val text = SUMMARY_TOOLS.firstNotNullOfOrNull { call(it, activity) } ?: return Reading.Unavailable
+        if (LiveActivity.inProgress(text)) return Reading.InProgress
         var detail = ActivityDetailParser.parse(text, activity)
         if (isRunOrBike(activity)) {
-            call(StrengthSync.LAP_TOOL, activity)?.takeIf(LapAnalysis::readable)?.let { laps -> detail = withLaps(detail, activity, laps, reread = false) }
+            val laps = call(StrengthSync.LAP_TOOL, activity)
+            if (laps != null && LiveActivity.inProgress(laps)) return Reading.InProgress
+            laps?.takeIf(LapAnalysis::readable)?.let { detail = withLaps(detail, activity, it, reread = false) }
         }
         db.details().upsert(detail)
-        return detail
+        return Reading.Done(detail)
     }
 
     /**

@@ -352,7 +352,7 @@ internal object JournalDraft {
 @Composable
 private fun ScaleRow(label: String, value: Int?, onChange: (Int?) -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        FitLabel(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         (1..5).forEach { n ->
             val selected = value == n
             Box(

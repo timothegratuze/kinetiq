@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.timot.coroscoach.agent.GymSession
 import com.timot.coroscoach.agent.TodayStatus
 import com.timot.coroscoach.data.db.DailyCheckEntity
 import com.timot.coroscoach.data.db.DailyCheckStatus
@@ -38,8 +39,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import com.timot.coroscoach.ui.theme.KColors
 import com.timot.coroscoach.ui.theme.Space
+import java.time.LocalDate
 
 fun TodayStatus.Domain.color(): Color = when (this) {
     TodayStatus.Domain.RECOVERY -> KColors.Recovery
@@ -58,7 +62,11 @@ fun TodayStatus.Status.color(): Color = when (this) {
 @Composable
 fun ScoreRing(ring: TodayStatus.Ring, modifier: Modifier = Modifier) {
     val color = ring.domain.color()
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.s)) {
+    Column(
+        modifier.clearAndSetSemantics { contentDescription = ring.spoken },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.s),
+    ) {
         Box(Modifier.size(92.dp), contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(92.dp)) {
                 val stroke = 8.dp.toPx()
@@ -129,6 +137,8 @@ fun TodaySessionCard(
     openChat: (Long) -> Unit,
     /** Tour du coach en cours sur ce check-in (analyse lancée par le journal ou le matin). */
     analyzing: Boolean = false,
+    /** Muscu prévue aujourd'hui et pas encore faite : ouvre la séance en salle ; null sinon. */
+    onGym: (() -> Unit)? = null,
     /** Sous les actions : lecture de COROS (« Récupérer ma séance »), rangée avec la séance du jour. */
     extra: @Composable () -> Unit = {},
 ) {
@@ -150,16 +160,31 @@ fun TodaySessionCard(
             Text("Le coach analyse ton check-in…", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = Space.xs))
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-        // Un seul bouton plein (le check-in) ; les autres actions en contour, renvoyées à la ligne si besoin.
+        // Un seul bouton plein (le check-in, puis la muscu du jour) ; les autres actions en contour, renvoyées à la ligne si besoin.
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s), modifier = Modifier.padding(top = Space.xs)) {
             if (check == null || check.status == DailyCheckStatus.AWAITING) {
                 Button(onClick = onJournal) { Text(if (checkInEnabled) "Mon check-in" else "Mon ressenti") }
+                onGym?.let { OutlinedButton(onClick = it) { Text("Démarrer la muscu") } }
             } else {
+                onGym?.let { Button(onClick = it) { Text("Démarrer la muscu") } }
                 OutlinedButton(onClick = onJournal) { Text("Journal") }
             }
             check?.conversationId?.let { id -> OutlinedButton(onClick = { openChat(id) }) { Text("Voir l'analyse") } }
         }
         extra()
+    }
+}
+
+/** Séance en salle commencée : elle passe avant tout le reste, jusqu'à son enregistrement. */
+@Composable
+fun GymInProgressCard(session: GymSession, today: LocalDate, onOpen: () -> Unit) {
+    SectionCard(onClick = onOpen, onClickLabel = "Reprendre la séance en salle") {
+        ListRow(
+            title = "Séance en cours : ${session.title}",
+            caption = session.progress +
+                if (session.date == today.toString()) "" else " · pas encore enregistrée (commencée un autre jour)",
+            trailing = { Text("Reprendre", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary) },
+        )
     }
 }
 

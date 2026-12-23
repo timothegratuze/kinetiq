@@ -19,6 +19,7 @@ import com.timot.coroscoach.agent.WeekBrief
 import com.timot.coroscoach.agent.WeekShape
 import com.timot.coroscoach.data.Settings
 import com.timot.coroscoach.data.db.CoachDatabase
+import com.timot.coroscoach.data.db.Events
 import com.timot.coroscoach.data.db.FrameWeekEntity
 import com.timot.coroscoach.data.db.PlanFrameEntity
 import com.timot.coroscoach.data.runCatchingCancellable
@@ -168,10 +169,16 @@ object SundayFlow {
      * Envoi à Argon, une fois par semaine : discussion « Semaine du … », génération directe. [wait] : attend la fin
      * (tâche du soir) ; sinon lancée en arrière-plan. Renvoie la discussion, ou null sans charpente.
      */
-    suspend fun send(container: AppContainer, start: LocalDate, today: LocalDate, wait: Boolean): Long? {
+    suspend fun send(container: AppContainer, start: LocalDate, today: LocalDate, wait: Boolean): Long? =
+        dispatch(container, start, today, wait)?.conversationId
+
+    /** [mine] : envoyée par cet appel ; faux si elle l'était déjà. */
+    private data class Sent(val conversationId: Long, val mine: Boolean)
+
+    private suspend fun dispatch(container: AppContainer, start: LocalDate, today: LocalDate, wait: Boolean): Sent? {
         val (conversationId, text) = sending.withLock {
             val (_, week) = week(container.db, start) ?: return null
-            if (week.briefSentAt != null) return week.briefConversationId
+            if (week.briefSentAt != null) return week.briefConversationId?.let { Sent(it, mine = false) }
             val text = brief(container, start, today) ?: return null
             val id = container.runner.newConversation(
                 AgentMode.PLAN,
@@ -183,7 +190,22 @@ object SundayFlow {
             id to text
         }
         if (wait) container.runner.run(conversationId, text, automatic = true) else container.runner.launch(conversationId, text)
-        return conversationId
+        return Sent(conversationId, mine = true)
+    }
+
+    /**
+     * Envoi resté sans réponse (tâche arrêtée, téléphone redémarré, échec) : la semaine redevient à envoyer. Faux si le
+     * coach a répondu ou répond encore, ou si l'athlète l'a arrêté lui-même.
+     */
+    private suspend fun reopen(container: AppContainer, week: FrameWeekEntity): Boolean {
+        val id = week.briefConversationId ?: return false
+        // Tour demandé à l'instant : pas encore dans la liste de ceux qui tournent.
+        if (id in container.runner.running.value || System.currentTimeMillis() - (week.briefSentAt ?: 0) < 10_000) return false
+        if (container.runner.visibleReply(id) != null || container.db.actions().list(id).isNotEmpty()) return false
+        if (container.db.messages().list(id).lastOrNull()?.content == Events.STOPPED) return false
+        container.db.frames().unmarkBriefSent(week.frameId, week.weekStart, id)
+        container.runner.discardIfEmpty(id)
+        return true
     }
 
     /** 22 h le dimanche : semaine pas encore envoyée, brief envoyé tel quel (préparé au besoin, bilan compris, sans notification). */
@@ -191,7 +213,7 @@ object SundayFlow {
         if (day.dayOfWeek != DayOfWeek.SUNDAY) return null
         val start = targetStart(day)
         val (_, week) = week(container.db, start) ?: return null
-        if (week.briefSentAt != null) return null
+        if (week.briefSentAt != null && !reopen(container, week)) return null
         // Envoi sans relecture : seulement si les analyses automatiques ont été activées (« Données envoyées »).
         if (container.pausedByCap()) {
             Notifier.showWeekNotSent(context)
@@ -201,7 +223,19 @@ object SundayFlow {
         // Passage en premier plan refusé (Android 12+, appli en arrière-plan) : l'envoi part quand même.
         runCatchingCancellable { beforeLlm() }
         if (week.briefPreparedAt == null) prepare(context, container, day, notify = false)
-        send(container, start, day, wait = true) ?: return null
+        val sent = dispatch(container, start, day, wait = true) ?: return null
+        // Envoyée par l'athlète pendant la préparation : sa génération suit son cours, elle n'est ni jugée ni annulée ici.
+        if (!sent.mine) return null
+        val id = sent.conversationId
+        // Coach sans réponse (réseau, quota) : la semaine redevient à envoyer et l'athlète le sait, au lieu de trouver
+        // lundi une semaine « envoyée » et vide.
+        if (container.runner.visibleReply(id) == null && container.db.actions().list(id).isEmpty()) {
+            val reason = container.runner.lastError(id) ?: "aucune réponse du coach"
+            container.db.frames().unmarkBriefSent(week.frameId, week.weekStart, id)
+            container.runner.discardIfEmpty(id)
+            Notifier.showWeekNotSent(context, "Le coach n'a pas pu répondre (${reason.take(120)})")
+            return "semaine du ${start.format(SHORT)} non envoyée : $reason"
+        }
         return "semaine du ${start.format(SHORT)} envoyée à Argon sans relecture"
     }
 }
