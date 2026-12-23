@@ -7,7 +7,7 @@ import java.time.LocalDate
 import java.util.Locale
 
 /**
- * Exercices d'une séance de muscu, dits au coach : séance libre (COROS n'y nomme rien, « Whole Body ») ou programme
+ * Exercices d'une séance de muscu, dits au coach : séance libre (COROS n'y donne au mieux que la zone) ou programme
  * défilé sur la montre sans être suivi (COROS garde les exercices et les valeurs prévus). Les exercices déclarés
  * prennent les séries dans l'ordre, avec leurs répétitions et charges réelles si elles sont données, et le tonnage
  * par muscle, la progression et la fraîcheur musculaire les prennent en compte.
@@ -45,7 +45,8 @@ class StrengthLabeler(
     private fun kg(v: Double) = String.format(Locale.FRANCE, if (v % 1.0 == 0.0) "%.0f" else "%.1f", v)
 
     private fun setLine(index: Int, s: StrengthSet, named: Boolean = false) =
-        "S${index + 1} ${if (named) "${s.exercise} " else ""}${s.reps} × ${if (s.weightKg > 0) "${kg(s.weightKg)} kg" else "poids du corps"} (${s.seconds.toInt()} s)"
+        "S${index + 1} ${if (named) "${s.exercise} " else ""}${s.reps} × ${if (s.weightKg > 0) "${kg(s.weightKg)} kg" else "poids du corps"} " +
+            "(${s.seconds.toInt()} s${if (s.zone.isEmpty()) "" else ", zone ${s.zone}"})"
 
     private fun declared(labels: List<StrengthLabel>) = labels.joinToString { l ->
         "${l.exercise} ×${l.sets}" + listOfNotNull(

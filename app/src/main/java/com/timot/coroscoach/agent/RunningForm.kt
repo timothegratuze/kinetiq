@@ -71,12 +71,23 @@ object RunningForm {
     /**
      * Mesures d'une sortie depuis ses tours au km ; [steady] : footing stable (ni fractionné ni séance clé) ;
      * [continuous] : sans fractionné, seule condition pour une dérive (récupérations et retour au calme la fausseraient).
+     * [steps] : étapes d'une séance structurée, prises à défaut de tours au km (COROS n'en donne plus pour elle depuis le
+     * 17/12/2026) ; échauffement compris, chacune compte selon sa distance.
      */
-    fun from(activity: ActivityLogEntity, kmLaps: List<LapAnalysis.Lap>, steady: Boolean, continuous: Boolean = steady): RunningFormEntity {
+    fun from(
+        activity: ActivityLogEntity,
+        kmLaps: List<LapAnalysis.Lap>,
+        steady: Boolean,
+        continuous: Boolean = steady,
+        steps: List<LapAnalysis.Lap> = emptyList(),
+    ): RunningFormEntity {
         val laps = kmLaps.filter { it.distanceM >= 900 }
-        val base = if (laps.size >= 3) laps.drop(1) else laps
-        fun avg(list: List<LapAnalysis.Lap>, f: (LapAnalysis.Lap) -> Number?): Double? =
-            list.mapNotNull { f(it)?.toDouble() }.takeIf { it.isNotEmpty() }?.average()
+        val base = if (laps.size >= 3) laps.drop(1) else laps.ifEmpty { steps }
+        fun avg(list: List<LapAnalysis.Lap>, f: (LapAnalysis.Lap) -> Number?): Double? {
+            val values = list.mapNotNull { lap -> f(lap)?.let { it.toDouble() to if (laps.isEmpty()) lap.distanceM else 1.0 } }
+            val weight = values.sumOf { it.second }
+            return if (weight > 0) values.sumOf { it.first * it.second } / weight else null
+        }
         fun drift(f: (LapAnalysis.Lap) -> Number?): Int? {
             if (!continuous || base.size < DRIFT_MIN_LAPS) return null
             val third = base.size / 3
