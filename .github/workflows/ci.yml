@@ -32,6 +32,9 @@ jobs:
           java-version: 17
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Cache open source : celui par défaut (« enhanced ») est propriétaire, avec ses propres conditions d'utilisation.
+          cache-provider: basic
 
       # Robolectric télécharge lui-même ses versions d'Android dans ~/.m2 pendant les tests, hors du cache de Gradle :
       # Maven Central a répondu 429 (trop de requêtes) le 16/12/2026. Gardées tant que les versions des bibliothèques ne
