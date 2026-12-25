@@ -9,20 +9,33 @@ import com.timot.coroscoach.mcp.CorosMcpClient
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.max
 import java.util.Locale
 
-/** Série de muscu : un tour COROS avec des répétitions (les tours sans répétition sont des repos). [rpe] : déclaré. */
-data class StrengthSet(val exercise: String, val reps: Int, val weightKg: Double, val seconds: Double, val rpe: Double? = null, val lapSets: Int = 0)
+/**
+ * Série de muscu : un tour COROS avec des répétitions (les tours sans répétition sont des repos). [rpe] : déclaré.
+ * [block] : numéro de l'exercice donné par COROS (tour « 4-2 » : 2e série du 4e), 0 sans numéro. [zone] : partie du corps
+ * (« Chest »), seule indication de COROS dans une séance libre.
+ */
+data class StrengthSet(
+    val exercise: String,
+    val reps: Int,
+    val weightKg: Double,
+    val seconds: Double,
+    val rpe: Double? = null,
+    val lapSets: Int = 0,
+    val block: Int = 0,
+    val zone: String = "",
+)
 
 /** Série faite, gardée telle quelle pour les records : répétitions, charge (0 = poids du corps), RPE déclaré. */
 @Serializable
@@ -82,17 +95,20 @@ enum class MuscleGroup(val label: String, val key: String) {
 }
 
 /**
- * Lit les tours de `queryActivityLapData` d'une séance de muscu (mode 23, formats constatés le 14/10/2026) :
- * `lapGroups[].laps[]` avec `exerciseNameKey`, `reps`, `time` (s) et `weight` en grammes.
- * - Séance libre : COROS nomme tout « Whole Body », une série alterne avec un repos (0 répétition).
- * - Séance programmée : exercices nommés, et après les séries de chaque exercice un tour récapitulatif
- *   (répétitions, durée et « charge » = tonnage de ces séries), à écarter pour ne pas compter deux fois.
+ * Lit les tours de `queryActivityLapData` d'une séance de muscu (mode 23) : `lapGroups[].laps[]` avec `exerciseNameKey`,
+ * `reps`, `time` (s) et `weight`. Après les séries d'un exercice, un tour récapitulatif, à écarter pour ne pas compter
+ * deux fois.
+ * - Depuis la mise à jour du serveur COROS du 17/12/2026 (constaté le 23/12/2026) : charges en kg (colonne « Weight
+ *   (kg) »), séries numérotées (« 4-2 »), récapitulatif au seul numéro de l'exercice (« 4 »). Séance libre : zone du corps
+ *   (« Chest », « Legs/Hips ») ou rien.
+ * - Avant (constaté le 14/10/2026) : charges en grammes, rien ne distingue un récapitulatif (sa « charge » est le tonnage
+ *   des séries), voir [summaryFlags]. Séance libre : tout est nommé « Whole Body ».
  */
 object StrengthParser {
     const val SPORT_TYPE = "402"
 
     /** À incrémenter quand le calcul change : les séances en cache d'une version antérieure sont relues. */
-    const val VERSION = 6
+    const val VERSION = 7
 
     /**
      * 1RM estimé (Epley) d'une série ; au-delà de 15 répétitions l'estimation n'a plus de sens. Une seule répétition :
@@ -104,6 +120,20 @@ object StrengthParser {
         else -> weightKg * (1 + reps / 30.0)
     }
     private val GENERIC = setOf("", "whole body")
+    private val ZONES = setOf("arms", "back", "chest", "core", "legs/hips", "shoulders")
+
+    /** Nom changé par COROS le 17/12/2026 : l'ancien est gardé, sinon l'historique de l'exercice se couperait en deux. */
+    private val RENAMED = mapOf("Squats" to "Squat")
+
+    /** Numéro d'une série : exercice, puis série dans cet exercice. */
+    private val NUMBERED = Regex("""(\d+)-\d+""")
+
+    /** Personne ne soulève une tonne : au-delà, une charge est en grammes, quoi que dise la colonne. */
+    private const val MAX_KG = 1000.0
+
+    /** En dessous, une charge gardée est en fait en kilos, lue en grammes (60 kg gardés 0,06). */
+    private const val MIN_KG = 0.5
+
     private val json = Json { ignoreUnknownKeys = true }
     private val LIST = ListSerializer(ExerciseVolume.serializer())
     private val LABELS = ListSerializer(StrengthLabel.serializer())
@@ -119,6 +149,10 @@ object StrengthParser {
     /** Tours avec répétitions, récapitulatifs compris, dans l'ordre de la séance. */
     fun laps(text: String): List<StrengthSet> {
         val root = parseObject(text) ?: return emptyList()
+        val inKilos = (root["columns"] as? JsonArray).orEmpty().any {
+            val column = it as? JsonObject
+            column?.text("name") == "weight" && "kg" in column.text("label").lowercase()
+        }
         val groups = root["lapGroups"]?.jsonArray.orEmpty().mapNotNull { group ->
             val g = group as? JsonObject ?: return@mapNotNull null
             val type = g.number("type")?.toInt()
@@ -126,12 +160,17 @@ object StrengthParser {
                 val o = lap as? JsonObject ?: return@mapNotNull null
                 val reps = o.number("reps")?.toInt() ?: 0
                 if (reps <= 0) return@mapNotNull null
+                val name = o.text("exerciseNameKey").trim().let { RENAMED[it] ?: it }
+                val isZone = name.lowercase() in ZONES
+                val weight = o.number("weight") ?: 0.0
                 StrengthSet(
-                    exercise = o["exerciseNameKey"]?.jsonPrimitive?.contentOrNull.orEmpty().trim(),
+                    exercise = if (isZone) "" else name,
                     reps = reps,
-                    weightKg = (o.number("weight") ?: 0.0) / 1000,
+                    weightKg = if (inKilos && weight <= MAX_KG) weight else weight / 1000,
                     seconds = o.number("time") ?: 0.0,
                     lapSets = o.number("sets")?.toInt() ?: 0,
+                    block = NUMBERED.matchEntire(o.text("lapIndex"))?.groupValues?.get(1)?.toInt() ?: 0,
+                    zone = if (isZone) name else "",
                 )
             }
             if (laps.isEmpty()) null else type to laps
@@ -185,6 +224,7 @@ object StrengthParser {
     /** Séries effectives : tours avec répétitions, hors récapitulatifs. */
     fun sets(text: String): List<StrengthSet> {
         val laps = laps(text)
+        if (laps.any { it.block > 0 }) return laps.filter { it.block > 0 }
         val flags = summaryFlags(laps)
         return laps.filterIndexed { i, _ -> !flags[i] }
     }
@@ -211,9 +251,23 @@ object StrengthParser {
     fun labels(session: StrengthSessionEntity?): List<StrengthLabel> =
         if (session == null || session.labels.isBlank()) emptyList() else runCatching { json.decodeFromString(LABELS, session.labels) }.getOrDefault(emptyList())
 
+    /**
+     * Exercices déclarés sur une ancienne lecture, où un récapitulatif pouvait compter pour une série : il en manque
+     * aujourd'hui, sans répétitions données (une série ajoutée par l'athlète les a toujours). Autant d'exercices déclarés
+     * que COROS en numérote, à une série près chacun : chaque exercice garde les séries du sien, sans décaler les suivants.
+     */
+    private fun realigned(sets: List<StrengthSet>, labels: List<StrengthLabel>): List<StrengthLabel> {
+        var counted = 0
+        val missing = labels.count { l -> (counted + l.sets > sets.size && l.reps == null).also { counted += l.sets } }
+        val blocks = sets.filter { it.block > 0 }.groupingBy { it.block }.eachCount().values.toList()
+        if (missing == 0 || blocks.size != labels.size || labels.zip(blocks).any { (l, n) -> l.sets - n !in 0..1 }) return labels
+        return labels.zip(blocks) { l, n -> l.copy(sets = n) }
+    }
+
     fun summarize(activity: ActivityLogEntity, raw: List<StrengthSet>, labels: List<StrengthLabel> = emptyList()): StrengthSessionEntity {
-        val (sets, muscles) = applyLabels(raw, labels)
-        val rpe = labels.filter { it.rpe != null }.groupBy { it.exercise.trim() }.mapValues { (_, l) -> l.maxOf { it.rpe!! } }
+        val declared = realigned(raw, labels)
+        val (sets, muscles) = applyLabels(raw, declared)
+        val rpe = declared.filter { it.rpe != null }.groupBy { it.exercise.trim() }.mapValues { (_, l) -> l.maxOf { it.rpe!! } }
         val named = sets.filterNot { isGeneric(it.exercise) }
             .groupBy { it.exercise }
             .map { (name, list) ->
@@ -236,12 +290,21 @@ object StrengthParser {
             bodyweightSets = sets.count { it.weightKg <= 0.0 },
             exercises = if (named.isEmpty()) "" else json.encodeToString(LIST, named),
             parser = VERSION,
-            labels = if (labels.isEmpty()) "" else json.encodeToString(LABELS, labels),
+            labels = if (declared.isEmpty()) "" else json.encodeToString(LABELS, declared),
         )
     }
 
     fun exercises(session: StrengthSessionEntity): List<ExerciseVolume> =
         if (session.exercises.isBlank()) emptyList() else runCatching { json.decodeFromString(LIST, session.exercises) }.getOrDefault(emptyList())
+
+    /**
+     * Séance gardée depuis le changement d'unité de COROS (17/12/2026) par un calcul qui l'ignorait : à relire. Se voit aux
+     * séries d'un exercice ou, sans exercice déclaré, à un tonnage presque nul pour les répétitions faites.
+     */
+    fun misread(session: StrengthSessionEntity): Boolean = session.parser < VERSION && (
+        exercises(session).any { e -> e.series.any { it.kg > 0 && it.kg < MIN_KG } } ||
+            (session.tonnageKg > 0 && session.tonnageKg < session.reps * MIN_KG)
+        )
 
     /** Le texte COROS peut entourer le JSON d'un libellé : on garde l'objet le plus large. */
     private fun parseObject(text: String): JsonObject? {
@@ -255,6 +318,8 @@ object StrengthParser {
     private fun JsonObject.number(key: String): Double? = (get(key) as? JsonPrimitive)?.let {
         it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull()
     }
+
+    private fun JsonObject.text(key: String): String = (get(key) as? JsonPrimitive)?.contentOrNull.orEmpty()
 
     data class Week(val start: LocalDate, val tonnageKg: Double, val sets: Int, val bodyweightSets: Int)
 
@@ -338,17 +403,55 @@ object Muscles {
         MuscleGroup.CORE to listOf(
             "crunch", "plank", "sit-up", "sit up", "situp", "leg raise", "knee raise", "russian twist", "abdominal", "abs",
             "core", "hollow", "dead bug", "mountain climber", "v-up", "woodchop", "wood chop", "pallof", "rollout", "roll-out", "flutter", "bicycle",
-            "abdo", "gainage", "planche", "releve de jambes", "elevation de jambes", "elevations de jambes",
+            "abdo", "gainage", "planche", "elevation de jambes", "elevations de jambes",
+            "releve de jambes", "releves de jambes", "releve de genoux", "releves de genoux", "releve de buste", "releves de buste", "releve de bassin", "releves de bassin",
         ),
         // Curl seul en dernier : « Leg Curl » est déjà classé en ischios.
         MuscleGroup.BICEPS to listOf("curl"),
     )
 
-    private fun plain(text: String): String = plainText(text)
+    private fun plain(exercise: String): String = " " + plainText(exercise).replace('_', ' ') + " "
+
+    /** Mot clé lu en début de mot : « chin » n'est pas dans « machine », ni « row » dans « narrow » ou « throw ». */
+    private fun has(name: String, key: String): Boolean {
+        var at = name.indexOf(key)
+        while (at >= 0) {
+            if (at == 0 || key[0] == ' ' || !name[at - 1].isLetter()) return true
+            at = name.indexOf(key, at + 1)
+        }
+        return false
+    }
 
     fun of(exercise: String): MuscleGroup {
-        val name = " " + plain(exercise).replace('_', ' ') + " "
-        return RULES.firstOrNull { (_, keys) -> keys.any { it in name } }?.first ?: MuscleGroup.OTHER
+        val name = plain(exercise)
+        return RULES.firstOrNull { (_, keys) -> keys.any { has(name, it) } }?.first ?: MuscleGroup.OTHER
+    }
+
+    private val COMPOUND = listOf(
+        "squat", "deadlift", "souleve", "trap bar", "trap-bar", "hex bar", "hip thrust", "lunge", "fente", "step-up", "step up",
+        "leg press", "presse", "bench", "developpe", "military", "overhead press", "push press", "shoulder press", "incline press",
+        "decline press", "dip", "row", "tirage", "pulldown", "pull-down", "pull-up", "pull up", "pullup", "traction", "chin-up", "chin up",
+    )
+    private val ISOLATION = listOf("curl", "extension", "raise", "elevation", "fly", "flye", "ecarte", "kickback", "tirage menton", "upright row")
+
+    /** Mouvement à plusieurs articulations (squat, soulevé, développé, tirage…), d'après son nom. */
+    fun compound(exercise: String): Boolean {
+        val name = plain(exercise)
+        return COMPOUND.any { has(name, it) } && ISOLATION.none { has(name, it) }
+    }
+
+    private val BARBELL = listOf("barre", "barbell", "squat", "deadlift", "souleve de terre", "bench press", "developpe couche", "developpe militaire", "hip thrust")
+
+    /** Autre matériel nommé, ou barre au poids différent (trap bar, barre guidée) : pas de calcul de disques. */
+    private val NOT_BARBELL = listOf(
+        "haltere", "dumbbell", "kettlebell", "goblet", "machine", "smith", "guide", "poulie", "cable", "elastique", "trap", "hex",
+        "bulgar", "pistol", "sissy", "hack", "gilet", "barre au front", "barre fixe",
+    )
+
+    /** Exercice à la barre olympique, d'après son nom : les disques de chaque côté peuvent être calculés. */
+    fun barbell(exercise: String): Boolean {
+        val name = plain(exercise)
+        return BARBELL.any { has(name, it) } && NOT_BARBELL.none { has(name, it) }
     }
 
     /** Soulevé de terre complet : conventionnel, sumo ou à la trap bar (les variantes jambes tendues restent aux ischios). */
@@ -363,11 +466,11 @@ object Muscles {
      */
     fun groups(exercise: String): List<MuscleGroup> {
         val group = of(exercise)
-        val name = " " + plain(exercise).replace('_', ' ') + " "
+        val name = plain(exercise)
         val full = when (group) {
-            MuscleGroup.BACK -> DEADLIFT.any { it in name }
+            MuscleGroup.BACK -> DEADLIFT.any { has(name, it) }
             // « Trap bar » seul : nom courant du soulevé de terre à la trap bar.
-            MuscleGroup.OTHER -> TRAP_BAR.any { it in name }
+            MuscleGroup.OTHER -> TRAP_BAR.any { has(name, it) }
             else -> false
         }
         return if (full) listOf(MuscleGroup.POSTERIOR, MuscleGroup.BACK) else listOf(group)
@@ -379,24 +482,39 @@ class StrengthSync(
     private val mcp: CorosMcpClient,
     private val db: CoachDatabase,
 ) {
-    suspend fun enrich(since: String, max: Int = 20): Int {
-        val known = db.strength().ids(StrengthParser.VERSION).toSet()
-        val pending = db.metrics().activitiesSince(since)
-            .filter { it.labelId !in known && StrengthParser.isStrength(it) }
+    /**
+     * Séances depuis [since], et plus anciennes si leurs charges ont été mal lues ([StrengthParser.misread]). [reread] :
+     * séances déjà en cache à relire quand même (mesures changées dans COROS), sans les anciennes mal lues : le nombre
+     * renvoyé dit à l'appelant si sa séance a été relue.
+     */
+    suspend fun enrich(since: String, max: Int = 20, reread: Set<String> = emptySet()): Int {
+        val known = db.strength().ids(StrengthParser.VERSION).toSet() - reread
+        val all = db.strength().all()
+        val misread = if (reread.isEmpty()) all.filter(StrengthParser::misread).associate { it.labelId to it.date } else emptyMap()
+        val pending = db.metrics().activitiesSince((misread.values + since).min())
+            .filter { (it.date >= since || it.labelId in misread) && it.labelId !in known && StrengthParser.isStrength(it) }
             .sortedByDescending { it.date }
             .take(max)
         if (pending.isEmpty()) return 0
-        val all = db.strength().all()
         val existing = all.associateBy { it.labelId }
-        // Séances saisies dans l'app ([StrengthEntry]) : reprises par la première séance COROS du même jour.
+        // Séances saisies dans l'app ([StrengthEntry]) : reprises par la première séance COROS du même jour qui n'était pas
+        // déjà finie au début de la séance en salle.
         val manual = all.filter { StrengthEntry.isManual(it.labelId) }.groupBy { it.date }
-        val heirs = pending.groupBy { it.date }.filterKeys { it in manual }.mapValues { (_, list) -> list.minBy { it.labelId }.labelId }
+        val heirs = pending.groupBy { it.date }.mapNotNull { (date, list) ->
+            val started = manual[date]?.mapNotNull { StrengthEntry.startedAt(it.labelId) }?.minOrNull()
+            list.filter { date in manual && !StrengthEntry.endedBefore(it, started) }.minByOrNull { it.labelId }?.let { date to it.labelId }
+        }.toMap()
         val sessions = pending.mapInParallel { activity ->
-            val text = fetchLaps(activity) ?: return@mapInParallel null
+            // Séance pas encore finie sur la montre : séries partielles, relues à la prochaine synchro.
+            val text = fetchLaps(activity)?.takeUnless(LiveActivity::inProgress) ?: return@mapInParallel null
             // Les exercices déclarés au coach pour une séance libre survivent au recalcul.
             val declared = StrengthParser.labels(existing[activity.labelId])
             val labels = if (heirs[activity.date] == activity.labelId) StrengthEntry.merged(declared, manual[activity.date].orEmpty()) else declared
-            StrengthParser.summarize(activity, StrengthParser.sets(text), labels)
+            val sets = StrengthParser.sets(text)
+            val session = StrengthParser.summarize(activity, sets, labels)
+            // Réponse sans série : garder la séance connue plutôt que de lui faire perdre des séries ou leurs charges.
+            val known = existing[activity.labelId]
+            session.takeUnless { sets.isEmpty() && known != null && (it.sets < known.sets || it.tonnageKg < known.tonnageKg - 0.01) }
         }.filterNotNull()
         val replaced = sessions.filter { heirs[it.date] == it.labelId }.flatMap { s -> manual[s.date].orEmpty().map { it.labelId } }
         if (sessions.isNotEmpty()) db.strength().upsertReplacing(sessions, replaced)

@@ -3,6 +3,7 @@ package com.timot.coroscoach.agent
 import com.timot.coroscoach.data.db.ActivityLogEntity
 import com.timot.coroscoach.data.db.CoachDatabase
 import com.timot.coroscoach.data.db.StrengthSessionEntity
+import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -72,6 +73,7 @@ class StrengthEntry(private val db: CoachDatabase, private val labeler: Strength
     }
 
     /** Série de l'écran de séance : exercice (vide = non nommé), répétitions, charge (0 = poids du corps), RPE. */
+    @Serializable
     data class Row(val exercise: String, val reps: Int, val weightKg: Double, val rpe: Double? = null)
 
     /**
@@ -86,7 +88,7 @@ class StrengthEntry(private val db: CoachDatabase, private val labeler: Strength
         val manual = db.strength().on(date.toString()).filter { isManual(it.labelId) }
         val manualLabels = manual.flatMap { StrengthParser.labels(it) }
         val target = corosTarget(date)
-            ?: return Draft(null, rows(manualLabels), watch = false, note = "Pas de séance de muscu COROS ce jour-là : la séance est gardée dans l'app, puis reprise par la séance COROS à son arrivée.")
+            ?: return Draft(null, rows(manualLabels), watch = false, note = "Pas de séance COROS pour cette muscu : elle est gardée dans l'app, puis reprise par la séance COROS du jour à son arrivée.")
         val watch = labeler.watchSets(date, target)
         val stored = db.strength().get(target)
         val labels = StrengthParser.labels(stored) + manualLabels
@@ -107,8 +109,9 @@ class StrengthEntry(private val db: CoachDatabase, private val labeler: Strength
     /**
      * Enregistre toute la séance du [date] telle qu'affichée à l'écran : elle remplace les exercices déjà déclarés.
      * Les séries non nommées en fin de séance COROS restent non attribuées ; ailleurs, chaque série doit être nommée.
+     * [startedAt] : début de la séance en salle (ms), voir [corosTarget].
      */
-    suspend fun saveSession(date: LocalDate, rows: List<Row>, today: LocalDate = LocalDate.now()): Result {
+    suspend fun saveSession(date: LocalDate, rows: List<Row>, today: LocalDate = LocalDate.now(), startedAt: Long? = null): Result {
         if (date.isAfter(today)) return Result.Error("Date à venir : saisis la séance une fois faite.")
         val named = rows.dropLastWhile { it.exercise.isBlank() }
         if (named.isEmpty()) return Result.Error("Aucune série nommée à enregistrer.")
@@ -116,24 +119,43 @@ class StrengthEntry(private val db: CoachDatabase, private val labeler: Strength
         val labels = labels(named)
         labels.forEach { l -> validate(Entry(date, l.exercise, l.sets, l.reps ?: 0, l.weightKg ?: 0.0, l.rpe), today)?.let { return Result.Error("${l.exercise} : $it") } }
         val manual = db.strength().on(date.toString()).filter { isManual(it.labelId) }
-        val target = corosTarget(date)
+        val target = corosTarget(date, startedAt)
         if (target != null) {
             val text = labeler.label(date, target, labels, keepRpe = false)
             if (StrengthParser.labels(db.strength().get(target)).map { it.copy(muscles = emptyList()) } != labels) return Result.Error(text)
             db.strength().upsertReplacing(emptyList(), manual.map { it.labelId })
             return Result.Saved(text, target)
         }
-        val id = manual.firstOrNull()?.labelId ?: manualId(date, 1)
+        val begun = (manual.map { startedAt(it.labelId) } + startedAt).filterNotNull().minOrNull()
+        val id = if (startedAt != null) manualId(date, 1, begun) else manual.firstOrNull()?.labelId ?: manualId(date, 1)
         val session = StrengthParser.summarize(placeholder(id, date), emptyList(), labels)
         db.strength().upsertReplacing(listOf(session), manual.map { it.labelId }.filter { it != id })
         return Result.Saved("Séance du ${date.format(DAY)} enregistrée : ${labels.sumOf { it.sets }} séries, ${StrengthParser.tonnageLabel(session.tonnageKg)}.", id)
     }
 
-    /** Séance COROS de muscu du jour (historique local) : celle qui a déjà des exercices déclarés, sinon la dernière. */
-    private suspend fun corosTarget(date: LocalDate): String? {
+    /**
+     * Séries déjà déclarées le [date] : une séance en salle commencée à [startedAt] (ms) s'enregistre à leur suite,
+     * jamais à leur place. Le programme de la montre, lui, n'en fait pas partie : il est remplacé par ce qui a été fait.
+     */
+    suspend fun declared(date: LocalDate, startedAt: Long): List<Row> {
+        val target = corosTarget(date, startedAt)
+        return db.strength().on(date.toString())
+            .filter { (isManual(it.labelId) || it.labelId == target) && it.labels.isNotBlank() }
+            .flatMap { storedRows(it) }
+    }
+
+    /**
+     * Séance COROS de muscu du jour (historique local) : celle qui a déjà des exercices déclarés (la dernière commencée
+     * s'il y en a deux, gainage du matin et salle le soir), sinon la dernière.
+     * Finie avant une séance en salle commencée à [startedAt], ou déjà enregistrée ce jour-là (gainage du matin sur la
+     * montre), c'en est une autre : elle garde ses exercices.
+     */
+    private suspend fun corosTarget(date: LocalDate, startedAt: Long? = null): String? {
         val coros = db.metrics().activitiesBetween(date.toString(), date.toString()).filter { StrengthParser.isStrength(it) }
         if (coros.isNotEmpty()) {
-            return (coros.firstOrNull { StrengthParser.labels(db.strength().get(it.labelId)).isNotEmpty() } ?: coros.last()).labelId
+            val begun = (db.strength().on(date.toString()).map { startedAt(it.labelId) } + startedAt).filterNotNull().minOrNull()
+            val same = coros.filterNot { endedBefore(it, begun) }.sortedBy { it.startEpochSec ?: 0 }
+            return (same.lastOrNull { StrengthParser.labels(db.strength().get(it.labelId)).isNotEmpty() } ?: same.lastOrNull())?.labelId
         }
         return db.strength().on(date.toString()).firstOrNull { !isManual(it.labelId) }?.labelId
     }
@@ -191,7 +213,17 @@ class StrengthEntry(private val db: CoachDatabase, private val labeler: Strength
             return fromExercises.ifEmpty { rows(StrengthParser.labels(session)) }
         }
 
-        fun manualId(date: LocalDate, n: Int): String = "$MANUAL_PREFIX$date-$n"
+        /** [startedAt] (ms) : début d'une séance en salle, pour retrouver la séance COROS qui la reprendra ([endedBefore]). */
+        fun manualId(date: LocalDate, n: Int, startedAt: Long? = null): String = "$MANUAL_PREFIX$date-$n" + startedAt?.let { "@$it" }.orEmpty()
+
+        /** Début (ms) d'une séance en salle, lu dans son identifiant ; null pour une séance saisie après coup. */
+        fun startedAt(labelId: String): Long? = labelId.substringAfter('@', "").toLongOrNull()
+
+        /** Séance COROS finie avant la séance en salle commencée à [startedAt] (gainage du matin sur la montre) : une autre séance. */
+        fun endedBefore(activity: ActivityLogEntity, startedAt: Long?): Boolean {
+            val end = activity.startEpochSec?.let { (it + (activity.durationSeconds ?: 0)) * 1000 } ?: return false
+            return startedAt != null && end < startedAt
+        }
 
         /** Activité fictive : [StrengthParser.summarize] n'en lit que l'identifiant et la date (jamais enregistrée). */
         internal fun placeholder(id: String, date: LocalDate) =

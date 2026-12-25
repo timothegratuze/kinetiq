@@ -34,6 +34,8 @@ import com.timot.coroscoach.agent.AgentMode
 import com.timot.coroscoach.agent.BlockReview
 import com.timot.coroscoach.AppContainer
 import com.timot.coroscoach.agent.DebriefAdvice
+import com.timot.coroscoach.agent.GymRest
+import com.timot.coroscoach.agent.GymSession
 import com.timot.coroscoach.agent.KeyWeather
 import com.timot.coroscoach.agent.MissedSession
 import com.timot.coroscoach.agent.Taper
@@ -137,10 +139,12 @@ class WeeklyReviewWorker(context: Context, params: WorkerParameters) : CoachRunW
         val s = container.settings.current()
         // Report d'un bilan : un second export évincerait un des exports conservés.
         if (!postponed) {
-            if (s.autoExportEnabled) AutoExportWorker.export(applicationContext)
-            runCatchingCancellable { container.db.messages().shrinkToolResults(System.currentTimeMillis() - OLD_TOOL_RESULTS_MS) }
-            // Après l'export : la sauvegarde de la semaine contient encore ce qui va être purgé.
-            runCatchingCancellable { Retention.purge(container.db, s.retentionMonths) }
+            // Après l'export, et seulement s'il a réussi : la sauvegarde de la semaine contient ce qui va être purgé.
+            val saved = !s.autoExportEnabled || AutoExportWorker.export(applicationContext) == Result.success()
+            if (saved) {
+                runCatchingCancellable { container.db.messages().shrinkToolResults(System.currentTimeMillis() - OLD_TOOL_RESULTS_MS) }
+                runCatchingCancellable { Retention.purge(container.db, s.retentionMonths) }
+            }
         }
         if (!s.weeklyEnabled) return Result.success()
         // Bilan déjà fait avec le brief du dimanche : ni second appel ni seconde notification.
@@ -217,6 +221,8 @@ class AutoExportWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 val kept = PrivateExports.prune(context, ExportWriter.PREFIX, KEEP, ".json")
                 log.ok("dans l'app (${text.length / 1024} Ko) — $kept export(s) conservé(s)")
             } catch (e: Exception) {
+                // Avant l'arrêt demandé par le système (annulation), pas de fausse alerte : RunTracker le relance.
+                if (e !is kotlinx.coroutines.CancellationException) Notifier.showExportFailure(context, com.timot.coroscoach.data.TechLog.redact(e.message ?: e.javaClass.simpleName))
                 log.error(e, attempt)
             }
         }
@@ -441,6 +447,9 @@ object Notifier {
     /** Pannes et connexions à rétablir ; tâche en cours (sans son). */
     const val CHANNEL_PROBLEMS = "problems"
     const val CHANNEL_PROGRESS = "progress"
+
+    /** Fin de repos à la salle : son et vibration, réglables à part. */
+    const val CHANNEL_REST = "rest"
     const val EXTRA_CONVERSATION = "conversation_id"
     const val EXTRA_OPEN_JOURNAL = "open_journal"
 
@@ -458,11 +467,18 @@ object Notifier {
 
     /** Commutation jambes proposée le soir (celle du matin prend la place du check-in). */
     const val LEG_SWITCH_ID = 1011
+    const val EXPORT_FAILURE_ID = 1012
+
+    /** Séance en salle : compte à rebours du repos (sans son), puis fin du repos. */
+    const val GYM_REST_ID = 1013
+    const val GYM_REST_OVER_ID = 1014
+    const val GYM_IDLE_ID = 1015
     const val AI_PAUSED_ID = 1050
     const val EXTRA_OPEN_WEEK = "open_week"
     const val EXTRA_OPEN_SETTINGS = "open_settings"
     const val EXTRA_AGENDA_DRAFT = "agenda_draft"
     const val EXTRA_OPEN_STRENGTH_DATE = "open_strength_date"
+    const val EXTRA_OPEN_GYM = "open_gym"
 
     /*
      * Identifiants en plages disjointes (notification et PendingIntent) : fixes 1001-1009, séances 100 000+,
@@ -490,8 +506,67 @@ object Notifier {
             .apply { description = context.getString(R.string.channel_problems_desc) }
         val progress = NotificationChannel(CHANNEL_PROGRESS, context.getString(R.string.channel_progress), NotificationManager.IMPORTANCE_LOW)
             .apply { description = context.getString(R.string.channel_progress_desc) }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(channel, problems, progress))
+        val rest = NotificationChannel(CHANNEL_REST, context.getString(R.string.channel_rest), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = context.getString(R.string.channel_rest_desc)
+            enableVibration(true)
+            vibrationPattern = longArrayOf(0, 400, 200, 400)
+        }
+        context.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(channel, problems, progress, rest))
     }
+
+    /** Repos en cours à la salle : compte à rebours tenu par le système, visible écran verrouillé. */
+    fun showRest(context: Context, session: GymSession, rest: GymRest) {
+        val next = GymFlow.nextLine(session) ?: return
+        NotificationManagerCompat.from(context).cancel(GYM_REST_OVER_ID)
+        val open = activityIntent(context, DeepLinks.intent(context).putExtra(EXTRA_OPEN_GYM, true), GYM_REST_ID)
+        fun countdown(b: NotificationCompat.Builder) = b.setOngoing(true).setAutoCancel(false).setSilent(true)
+            .setShowWhen(true).setWhen(rest.endsAt).setUsesChronometer(true).setChronometerCountDown(true)
+        val builder = countdown(base(context, "Repos", "Ensuite : $next", "Ensuite : $next", open, CHANNEL_PROGRESS))
+            .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+            .addAction(0, "+30 s", GymFlow.broadcast(context, GymReceiver.ACTION_MORE, GYM_REST_ID + 20))
+            .addAction(0, "Passer", GymFlow.broadcast(context, GymReceiver.ACTION_SKIP, GYM_REST_ID + 21))
+        post(context, GYM_REST_ID, builder, countdown(gymPublic(context, "Repos", CHANNEL_PROGRESS)).build())
+    }
+
+    /** Fin du repos : la série suivante, à noter d'un bouton sans déverrouiller. */
+    fun showRestOver(context: Context, session: GymSession) {
+        NotificationManagerCompat.from(context).cancel(GYM_REST_ID)
+        val next = GymFlow.nextLine(session) ?: return
+        val open = activityIntent(context, DeepLinks.intent(context).putExtra(EXTRA_OPEN_GYM, true), GYM_REST_OVER_ID)
+        val builder = base(context, "Repos terminé", next, next, open, CHANNEL_REST)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setTimeoutAfter(REST_OVER_TIMEOUT_MS)
+        session.exercise?.takeIf { it.next != null }
+            ?.let { builder.addAction(0, "Série faite", GymFlow.broadcast(context, GymReceiver.ACTION_DONE, GYM_REST_OVER_ID + 20, announced = it)) }
+        post(context, GYM_REST_OVER_ID, builder, gymPublic(context, "Repos terminé", CHANNEL_REST).build())
+    }
+
+    /** Séance laissée là sans être enregistrée : ses séries ne comptent encore nulle part. */
+    fun showGymIdle(context: Context, session: GymSession) {
+        val title = "Séance pas encore enregistrée"
+        val text = "${session.title} : ${session.progress}. Touche pour l'enregistrer."
+        val open = activityIntent(context, DeepLinks.intent(context).putExtra(EXTRA_OPEN_GYM, true), GYM_IDLE_ID)
+        post(context, GYM_IDLE_ID, base(context, title, text, text, open), gymPublic(context, title, CHANNEL).build())
+    }
+
+    fun cancelGymIdle(context: Context) = NotificationManagerCompat.from(context).cancel(GYM_IDLE_ID)
+
+    fun cancelRest(context: Context) = NotificationManagerCompat.from(context).cancel(GYM_REST_ID)
+
+    fun cancelGym(context: Context) {
+        cancelRest(context)
+        NotificationManagerCompat.from(context).cancel(GYM_REST_OVER_ID)
+    }
+
+    /** Séance déjà notée : sa question disparaît. */
+    fun cancelDebrief(context: Context, labelId: String) = NotificationManagerCompat.from(context).cancel(debriefId(labelId))
+
+    /** Fin de repos restée sans réponse : elle ne dit plus rien d'utile après 10 min. */
+    private const val REST_OVER_TIMEOUT_MS = 10 * 60_000L
+
+    /** Écran verrouillé qui masque les contenus sensibles : le minuteur, sans exercice ni charge. */
+    private fun gymPublic(context: Context, title: String, channel: String) =
+        NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_stat_coach).setContentTitle(title).setContentText("Séance en salle")
 
     fun show(
         context: Context,
@@ -909,11 +984,18 @@ object Notifier {
         post(context, AI_PAUSED_ID, base(context, "$task reporté", text, "$text Le plafond se règle dans Réglages › Modèles IA.", activityIntent(context, open, AI_PAUSED_ID), CHANNEL_PROBLEMS))
     }
 
-    /** Dimanche 22 h, plafond de jetons atteint : la semaine n'est pas partie, l'athlète peut l'envoyer lui-même. */
-    fun showWeekNotSent(context: Context) {
-        val text = "Plafond de jetons du jour atteint : la semaine prochaine n'est pas partie au coach. Touche pour l'envoyer."
+    /** Dimanche 22 h, plafond de jetons atteint ou coach sans réponse ([cause]) : l'athlète peut envoyer la semaine lui-même. */
+    fun showWeekNotSent(context: Context, cause: String = "Plafond de jetons du jour atteint") {
+        val text = "$cause : la semaine prochaine n'est pas partie au coach. Touche pour l'envoyer."
         val open = DeepLinks.intent(context).putExtra(EXTRA_OPEN_WEEK, true)
         post(context, WEEK_BRIEF_ID, base(context, "Semaine non envoyée", text, text, activityIntent(context, open, WEEK_BRIEF_ID)))
+    }
+
+    /** Sauvegarde de la semaine en échec : rien n'a été purgé, l'athlète peut en enregistrer une à la main. */
+    fun showExportFailure(context: Context, reason: String) {
+        val text = "La sauvegarde de la semaine n'a pas pu s'écrire (${reason.take(120)}). Rien n'a été effacé. Enregistre une copie depuis Réglages → Sauvegarde."
+        val open = DeepLinks.intent(context).putExtra(EXTRA_OPEN_SETTINGS, true)
+        post(context, EXPORT_FAILURE_ID, base(context, "Sauvegarde en échec", text, text, activityIntent(context, open, EXPORT_FAILURE_ID), CHANNEL_PROBLEMS))
     }
 
     fun showCorosDisconnected(context: Context) {
@@ -1014,14 +1096,14 @@ object Notifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    private fun post(context: Context, id: Int, builder: NotificationCompat.Builder) {
+    private fun post(context: Context, id: Int, builder: NotificationCompat.Builder, public: android.app.Notification = publicVersion(context)) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
         // Écran verrouillé avec « masquer le contenu sensible » : ni VFC, ni douleur, ni avis du coach, juste un signal.
-        builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion(context))
+        builder.setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(public)
         NotificationManagerCompat.from(context).notify(id, builder.build())
     }
 

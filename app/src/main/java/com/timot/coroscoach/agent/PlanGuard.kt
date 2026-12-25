@@ -17,11 +17,17 @@ class PlanGuard(private val db: CoachDatabase, private val coros: CorosTools, pr
     private val json = Json { ignoreUnknownKeys = true }
     private var facts: PlanRules.Facts? = null
 
-    /** Vrai une fois le calendrier COROS lu pour la dernière séance vérifiée. */
-    val scheduleRead: Boolean get() = facts?.planned != null
+    /** Vrai une fois le calendrier COROS lu jusqu'à la dernière séance vérifiée. */
+    val scheduleRead: Boolean get() = readUntil?.let { !needed.isAfter(it) } == true
 
-    /** Dernier jour couvert par le calendrier lu. */
-    private var scheduleUntil: LocalDate = today
+    /** Dernier jour demandé à COROS, lu ou non : une lecture en échec n'est pas refaite pour chaque séance du tour. */
+    private var askedUntil: LocalDate = today
+
+    /** Dernier jour du calendrier vraiment lu ; null tant que rien n'a été lu. */
+    private var readUntil: LocalDate? = null
+
+    /** Lendemain de la dernière séance vérifiée : le calendrier doit aller jusque-là. */
+    private var needed: LocalDate = today
 
     /** [replaces] : idInPlan de la séance que cette nouvelle séance remplace (supprimée à la main par l'athlète) ; [self] : carte relue, déjà en attente. */
     suspend fun review(conversationId: Long, tool: String, args: kotlinx.serialization.json.JsonObject, replaces: String? = null, self: Long? = null): List<PlanRules.Violation> {
@@ -57,15 +63,19 @@ class PlanGuard(private val db: CoachDatabase, private val coros: CorosTools, pr
     }.getOrNull().orEmpty().also { library = it }
 
     private suspend fun facts(until: LocalDate): PlanRules.Facts {
-        facts?.let { known -> if (!until.isAfter(scheduleUntil)) return known }
+        needed = until
+        facts?.let { known -> if (!until.isAfter(askedUntil)) return known }
         val days = ChronoUnit.DAYS.between(today, until).coerceIn(SCHEDULE_DAYS, PlanRules.MAX_DAYS_AHEAD + 1)
-        scheduleUntil = today.plusDays(days)
+        askedUntil = today.plusDays(days)
         val planned = runCatchingCancellable {
             val tool = coros.tools().orEmpty().firstOrNull { it.name == SnapshotSection.SCHEDULE.tool } ?: return@runCatchingCancellable null
             coros.call(tool.name, ArgFiller.fill(tool.properties, tool.required, DateWindow(0, days.toInt()), today))
                 .takeUnless { it.isError }?.text?.let(ScheduleParser::parse)
         }.getOrNull()
-        return (facts?.copy(planned = planned) ?: load(planned)).also { facts = it }
+        if (planned != null) readUntil = askedUntil
+        val known = facts ?: return load(planned).also { facts = it }
+        // Relecture plus loin en échec : les semaines déjà lues restent comptées, et la carte dit où la lecture s'arrête.
+        return (if (planned != null) known.copy(planned = planned, plannedUntil = null) else known.copy(plannedUntil = readUntil)).also { facts = it }
     }
 
     private suspend fun load(planned: List<PlanRow>?): PlanRules.Facts {
@@ -88,9 +98,11 @@ class PlanGuard(private val db: CoachDatabase, private val coros: CorosTools, pr
         val runPace = recentRuns.takeIf { it.isNotEmpty() }?.let { r -> r.sumOf { it.second ?: 0 } / r.sumOf { it.first.km } }
         val loaded = recentRuns.filter { it.first.tl != null }
         val tlPerMin = loaded.takeIf { it.isNotEmpty() }?.let { r -> r.sumOf { it.first.tl ?: 0 } / (r.sumOf { it.second ?: 0 } / 60.0) }
-        // Charge chronique : au moins 3 semaines de détails, comme le ratio COROS de l'écran Suivi.
+        // Charge chronique : au moins 3 semaines de fiches COROS, comme le ratio de l'écran Suivi. Moyenne sur les semaines
+        // que ces fiches couvrent : divisée par 4 avec 3 semaines lues, elle ferait passer une semaine normale pour un pic.
         val withTl = done.filter { (d, _) -> d.tl != null && !d.date.isBefore(month) && d.date.isBefore(today) }
-        val chronic = withTl.takeIf { w -> w.any { !it.first.date.isAfter(today.minusDays(21)) } }?.let { w -> w.sumOf { it.first.tl ?: 0 } / 4.0 }
+        val covered = db.details().firstDate()?.let { ChronoUnit.DAYS.between(LocalDate.parse(it), today) / 7.0 } ?: 0.0
+        val chronic = withTl.takeIf { it.isNotEmpty() && covered >= 3 }?.let { w -> w.sumOf { it.first.tl ?: 0 } / covered.coerceAtMost(4.0) }
         return PlanRules.Facts(
             today = today,
             done = done.map { it.first },

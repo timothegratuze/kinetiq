@@ -36,6 +36,9 @@ object Events {
     const val FAILURE = "Échec : "
     const val LEGACY_FAILURE = "\u26A0"
 
+    /** Réponse arrêtée par l'athlète : ni un échec, ni une réponse. */
+    const val STOPPED = "Réponse arrêtée à ta demande."
+
     fun isFailure(text: String?): Boolean = text.orEmpty().let { it.startsWith(FAILURE) || it.startsWith(LEGACY_FAILURE) }
 
     /** Cause d'un échec, sans son préfixe. */
@@ -492,6 +495,26 @@ data class StrengthSessionEntity(
     /** Exercices déclarés au coach pour une séance libre (JSON de StrengthLabel), réappliqués à chaque recalcul. */
     @ColumnInfo(defaultValue = "")
     val labels: String = "",
+)
+
+/**
+ * Séance type de muscu de l'athlète : ses exercices dans l'ordre et leur nombre de séries
+ * ([com.timot.coroscoach.agent.StrengthProgram]). Les charges n'y sont pas : elles viennent des séances faites.
+ */
+@Serializable
+@Entity(tableName = "strength_programs")
+data class StrengthProgramEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    /** Exercices et séries (JSON de [com.timot.coroscoach.agent.ProgramExercise]). */
+    val exercises: String,
+    /** Retirée par l'athlète : plus proposée, et ses séances passées ne la font pas revenir. */
+    val archived: Boolean = false,
+    /** Jours où elle a été suivie en salle (ISO, séparés par des virgules ; [com.timot.coroscoach.agent.StrengthProgram.days]). */
+    val days: String = "",
+    /** Début de la séance en salle qui l'a créée : un enregistrement relancé ne la crée pas deux fois. */
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
 )
 
 /**

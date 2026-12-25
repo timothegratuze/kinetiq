@@ -22,11 +22,13 @@ object PlanView {
     private val DAY = DateTimeFormatter.ofPattern("EEEE d MMM", Locale.FRENCH)
     private val SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
 
-    fun category(row: PlanRow): DashboardStats.SportCategory = when {
-        SWIM.containsMatchIn(row.title) -> DashboardStats.SportCategory.SWIM
-        STRENGTH.containsMatchIn(row.title) -> DashboardStats.SportCategory.STRENGTH
-        OTHER.containsMatchIn(row.title) -> DashboardStats.SportCategory.OTHER
-        KeyWeather.sport(row.title) == KeyWeather.Sport.BIKE -> DashboardStats.SportCategory.BIKE
+    fun category(row: PlanRow): DashboardStats.SportCategory = category(row.title)
+
+    fun category(title: String): DashboardStats.SportCategory = when {
+        SWIM.containsMatchIn(title) -> DashboardStats.SportCategory.SWIM
+        STRENGTH.containsMatchIn(title) -> DashboardStats.SportCategory.STRENGTH
+        OTHER.containsMatchIn(title) -> DashboardStats.SportCategory.OTHER
+        KeyWeather.sport(title) == KeyWeather.Sport.BIKE -> DashboardStats.SportCategory.BIKE
         else -> DashboardStats.SportCategory.RUN
     }
 

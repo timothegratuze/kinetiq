@@ -67,6 +67,17 @@ class StrengthLabelerTest {
     }
 
     @Test
+    fun `seance libre nommee par zone, le coach recoit la zone et doit demander les exercices`() = runBlocking {
+        val zones = StrengthTest().numbered("Chest" to listOf(15 to 30.0, 15 to 30.0), "Back" to listOf(11 to 0.0))
+        db.metrics().upsertActivities(listOf(ActivityLogEntity("4811", "2026-12-20", "Strength", "Musculation", 2400, sportType = "402")))
+        val text = StrengthLabeler(db, { zones }, { emptyList() }).describe(LocalDate.of(2026, 12, 20))
+        assertTrue(text, text.contains("3 séries"))
+        assertTrue(text, text.contains("S1 15 × 30 kg (30 s, zone Chest)"))
+        assertTrue(text, text.contains("S3 11 × poids du corps (30 s, zone Back)"))
+        assertTrue(text, text.contains("Aucun exercice déclaré"))
+    }
+
+    @Test
     fun `programme defile sans etre suivi, les exercices faits le remplacent`() = runBlocking {
         val programmed = StrengthTest().programmed
         val tools = LocalTools(db, strength = StrengthLabeler(db, { programmed }, { emptyList() })) { "snap" }

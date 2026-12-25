@@ -188,6 +188,10 @@ interface ActionDao {
     @Query("SELECT * FROM pending_actions WHERE conversationId = :conversationId AND status = 'pending' ORDER BY id")
     suspend fun pending(conversationId: Long): List<PendingActionEntity>
 
+    /** Échanges de jours proposés depuis Plan, les plus récents d'abord. */
+    @Query("SELECT * FROM pending_actions WHERE toolCallId LIKE 'swap-%' ORDER BY id DESC")
+    suspend fun swaps(): List<PendingActionEntity>
+
     /** Export : toutes les propositions en une requête. */
     @Query("SELECT * FROM pending_actions ORDER BY conversationId, id")
     suspend fun all(): List<PendingActionEntity>
@@ -322,6 +326,10 @@ interface ActivityDetailDao {
     @Query("SELECT labelId FROM activity_details")
     suspend fun ids(): List<String>
 
+    /** Date de la plus ancienne fiche avec sa charge COROS : jusqu'où remontent les moyennes. */
+    @Query("SELECT MIN(date) FROM activity_details WHERE corosLoad IS NOT NULL")
+    suspend fun firstDate(): String?
+
     @Upsert
     suspend fun upsert(detail: ActivityDetailEntity)
 }
@@ -398,6 +406,10 @@ interface DebriefDao {
     /** Débriefs anciens : RPE, douleur et note gardés, texte brut de COROS effacé (rétention). */
     @Query("UPDATE activity_debriefs SET details = '' WHERE date < :before AND details != ''")
     suspend fun shrinkDetailsBefore(before: String): Int
+
+    /** Mesures relues dans COROS seules : un ressenti ou une analyse enregistrés entre-temps ne sont pas écrasés. */
+    @Query("UPDATE activity_debriefs SET stats = :stats, details = :details WHERE labelId = :labelId")
+    suspend fun setMeasures(labelId: String, stats: String, details: String)
 
     @Query("SELECT * FROM activity_debriefs WHERE labelId = :labelId")
     suspend fun get(labelId: String): ActivityDebriefEntity?
@@ -596,6 +608,21 @@ interface StrengthDao {
 }
 
 @Dao
+interface StrengthProgramDao {
+    @Query("SELECT * FROM strength_programs ORDER BY id")
+    suspend fun all(): List<StrengthProgramEntity>
+
+    @Query("SELECT * FROM strength_programs ORDER BY id")
+    fun observeAll(): Flow<List<StrengthProgramEntity>>
+
+    @Insert
+    suspend fun insert(program: StrengthProgramEntity): Long
+
+    @Update
+    suspend fun update(program: StrengthProgramEntity)
+}
+
+@Dao
 interface SwimDao {
     @Query("SELECT * FROM swim_sessions WHERE date >= :from ORDER BY date")
     suspend fun since(from: String): List<SwimSessionEntity>
@@ -685,6 +712,10 @@ interface FrameDao {
 
     @Query("UPDATE frame_weeks SET briefSentAt = :at, briefConversationId = :conversationId WHERE frameId = :frameId AND weekStart = :weekStart")
     suspend fun markBriefSent(frameId: Long, weekStart: String, at: Long, conversationId: Long)
+
+    /** Envoi resté sans réponse du coach : la semaine redevient à envoyer, si elle est encore liée à cette discussion. */
+    @Query("UPDATE frame_weeks SET briefSentAt = NULL, briefConversationId = NULL WHERE frameId = :frameId AND weekStart = :weekStart AND briefConversationId = :conversationId")
+    suspend fun unmarkBriefSent(frameId: Long, weekStart: String, conversationId: Long)
 
     @Query("UPDATE frame_weeks SET athleteNotes = :notes WHERE frameId = :frameId AND weekStart = :weekStart")
     suspend fun updateNotes(frameId: Long, weekStart: String, notes: String?)

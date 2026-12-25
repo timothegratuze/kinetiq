@@ -5,6 +5,8 @@ import com.timot.coroscoach.data.db.BLOCK_REVIEW_DELETED
 import com.timot.coroscoach.data.db.ActionStatus
 import com.timot.coroscoach.agent.MetricsParser
 import com.timot.coroscoach.agent.RaceDuplicates
+import com.timot.coroscoach.agent.StrengthPrograms
+import com.timot.coroscoach.agent.freeTitle
 import com.timot.coroscoach.data.db.ActivityDebriefEntity
 import com.timot.coroscoach.data.db.ActivityLogEntity
 import com.timot.coroscoach.data.db.AthleteProfileEntity
@@ -21,6 +23,7 @@ import com.timot.coroscoach.data.db.PlanFrameEntity
 import com.timot.coroscoach.data.db.RaceEntity
 import com.timot.coroscoach.data.db.RacePredictionEntity
 import com.timot.coroscoach.data.db.SessionLabelEntity
+import com.timot.coroscoach.data.db.StrengthProgramEntity
 import com.timot.coroscoach.data.db.StrengthSessionEntity
 import com.timot.coroscoach.data.db.WeeklySummaryEntity
 import com.timot.coroscoach.data.db.WellnessEntity
@@ -66,6 +69,8 @@ data class BackupFile(
     val sessionLabels: List<SessionLabelEntity> = emptyList(),
     /** Charpentes des préparations (calculées par l'app). */
     val frames: List<FrameBackup> = emptyList(),
+    /** Séances types de muscu. */
+    val strengthPrograms: List<StrengthProgramEntity> = emptyList(),
 ) {
     companion object {
         const val APP = "coros-coach"
@@ -146,6 +151,7 @@ class BackupManager(
             predictions = db.predictions().all(),
             statuses = db.status().all(),
             sessionLabels = db.sessionLabels().all(),
+            strengthPrograms = db.programs().all(),
             frames = db.frames().allWeeks().groupBy { it.frameId }.let { weeks -> db.frames().all().map { FrameBackup(it, weeks[it.id].orEmpty()) } },
             conversations = if (includeConversations) {
                 db.conversations().all().map { c -> ConversationBackup(c, messages[c.id].orEmpty(), actions[c.id].orEmpty()) }
@@ -250,6 +256,7 @@ class BackupManager(
         backup.statuses.filter { (it.kind to it.startDate) !in knownStatuses }.forEach { db.status().insert(it.copy(id = 0)) }
         if (backup.sessionLabels.isNotEmpty()) db.sessionLabels().upsert(backup.sessionLabels)
         importFrames(backup.frames, ids)
+        importPrograms(backup.strengthPrograms)
 
         return ImportReport(
             profile = backup.profile != null,
@@ -263,6 +270,25 @@ class BackupManager(
             conversations = newConversations.size,
             settings = false,
         )
+    }
+
+    /**
+     * Séances types : la version la plus récente gagne quand elles ont la même date de création (jours suivis réunis), les
+     * autres sont ajoutées, sous un nom qui les distingue.
+     */
+    private suspend fun importPrograms(programs: List<StrengthProgramEntity>) {
+        val known = db.programs().all()
+        val titles = known.filter { !it.archived }.mapTo(mutableListOf()) { it.title }
+        programs.forEach { p ->
+            val mine = known.firstOrNull { it.createdAt == p.createdAt }
+            if (mine != null) {
+                val last = if (p.updatedAt > mine.updatedAt) p.copy(id = mine.id) else mine
+                db.programs().update(last.copy(days = StrengthPrograms.joinDays(mine.days, p.days)))
+            } else {
+                val title = if (p.archived) p.title else freeTitle(p.title, titles).also { titles += it }
+                db.programs().insert(p.copy(id = 0, title = title))
+            }
+        }
     }
 
     /**

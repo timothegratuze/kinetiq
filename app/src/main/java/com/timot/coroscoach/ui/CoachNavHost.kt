@@ -100,7 +100,8 @@ fun CoachNavHost(container: AppContainer, deepLink: MutableStateFlow<String?>) {
     LaunchedEffect(link) {
         link?.let {
             // Ancienne route « races » (notification d'une course) : l'onglet Courses, sur « À venir ».
-            if (it == "races") openRaces() else nav.navigate(it)
+            // Séance en salle rouverte depuis la notification du repos : un seul écran, pas un second par-dessus.
+            if (it == "races") openRaces() else nav.navigate(it) { launchSingleTop = it == "gym" }
             deepLink.value = null
         }
     }
@@ -146,7 +147,7 @@ fun CoachNavHost(container: AppContainer, deepLink: MutableStateFlow<String?>) {
                                     }
                                 },
                                 icon = { Icon(item.icon, contentDescription = null) },
-                                label = { Text(item.label) },
+                                label = { FitLabel(item.label) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.onPrimary,
                                     indicatorColor = MaterialTheme.colorScheme.primary,
@@ -253,6 +254,14 @@ fun CoachNavHost(container: AppContainer, deepLink: MutableStateFlow<String?>) {
                     onBack = { nav.popBackStack() },
                     openRecords = { nav.navigate("strength/records") { launchSingleTop = true } },
                     initialDate = entry.arguments?.getString("date"),
+                )
+            }
+            composable("gym") {
+                GymScreen(
+                    container,
+                    onBack = { nav.popBackStack() },
+                    openRecords = { nav.navigate("strength/records") { launchSingleTop = true } },
+                    openEntry = { nav.navigate("strength") { launchSingleTop = true } },
                 )
             }
             composable("strength/records") {

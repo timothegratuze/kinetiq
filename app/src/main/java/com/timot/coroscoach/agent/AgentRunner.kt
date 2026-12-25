@@ -16,10 +16,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,6 +56,14 @@ class AgentRunner(
     private val _running = MutableStateFlow<Set<Long>>(emptySet())
     val running: StateFlow<Set<Long>> = _running.asStateFlow()
     private val locks = ConcurrentHashMap<Long, Mutex>()
+
+    /** Tours demandés par l'athlète et encore en cours, par discussion. */
+    private val turns = ConcurrentHashMap<Long, Job>()
+    private val stopped = ConcurrentHashMap.newKeySet<Long>()
+    private val _stoppable = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** Discussions dont l'athlète peut arrêter la réponse ([stop]) : pas les tours d'une tâche de fond, qui les relancerait. */
+    val stoppable: StateFlow<Set<Long>> = _stoppable.asStateFlow()
 
     /** Discussions dont un message de l'athlète est en cours d'écriture. */
     private val sending = ConcurrentHashMap.newKeySet<Long>()
@@ -104,7 +114,7 @@ class AgentRunner(
             } finally {
                 sending.remove(conversationId)
             }
-            run(conversationId)
+            interactive(conversationId)
         }
     }
 
@@ -121,7 +131,37 @@ class AgentRunner(
         }
     }
 
-    fun launch(conversationId: Long, deepBrief: String? = null): Job = scope.launch { run(conversationId, deepBrief) }
+    fun launch(conversationId: Long, deepBrief: String? = null): Job = scope.launch { interactive(conversationId, deepBrief) }
+
+    /**
+     * Arrête la réponse en cours (modèle approfondi compris) : plus aucun appel à l'IA ne part. Les propositions déjà
+     * présentées restent à valider, rien n'a été envoyé à COROS. Sans effet sur un tour lancé par une tâche de fond.
+     */
+    fun stop(conversationId: Long) {
+        val turn = turns[conversationId] ?: return
+        stopped.add(conversationId)
+        turn.cancel()
+    }
+
+    /** Tour demandé depuis l'app : arrêtable par l'athlète, l'arrêt est noté dans la discussion. */
+    private suspend fun interactive(conversationId: Long, deepBrief: String? = null) {
+        val turn = currentCoroutineContext().job
+        turns[conversationId] = turn
+        stopped.remove(conversationId)
+        _stoppable.update { it + conversationId }
+        try {
+            run(conversationId, deepBrief)
+        } catch (e: CancellationException) {
+            if (stopped.remove(conversationId)) {
+                withContext(NonCancellable) {
+                    db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.EVENT, content = Events.STOPPED))
+                }
+            }
+            throw e
+        } finally {
+            if (turns.remove(conversationId, turn)) _stoppable.update { it - conversationId }
+        }
+    }
 
     /**
      * Exécute un tour d'agent complet (suspend jusqu'à la fin). False si le tour a échoué (cause affichée en « Échec : »).

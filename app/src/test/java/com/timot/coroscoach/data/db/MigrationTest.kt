@@ -98,6 +98,9 @@ class MigrationTest {
     fun `migration 34 vers la version courante conserve profil et discussions`() = runBlocking { checkMigrationFrom(34) }
 
     @Test
+    fun `migration 36 vers la version courante conserve profil et discussions`() = runBlocking { checkMigrationFrom(36) }
+
+    @Test
     fun `migration 33 vers 34, activites sans startEpochSec`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val file = context.getDatabasePath(TEST_DB).apply { parentFile?.mkdirs(); delete() }
@@ -439,6 +442,8 @@ class MigrationTest {
         room.strength().upsert(listOf(StrengthSessionEntity("1", "2026-10-11", tonnageKg = 4980.0, sets = 24, reps = 220, bodyweightSets = 8)))
         assertEquals(listOf("1"), room.strength().ids(1))
         assertEquals(emptyList<String>(), room.strength().ids(2)) // calcul antérieur : à relire
+        room.programs().insert(StrengthProgramEntity(title = "Jambes", exercises = "[]"))
+        assertEquals(false, room.programs().all().single().archived)
         room.predictions().upsert(listOf(RacePredictionEntity("2026-10-15", tenKSec = 2484)))
         assertEquals(2484, room.predictions().all().single().tenKSec)
         val messageId = room.messages().insert(MessageEntity(conversationId = 9, role = Role.ASSISTANT, content = "ok", model = "MiMo · mimo-v2.6-flash (secours)"))

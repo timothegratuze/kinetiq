@@ -147,7 +147,7 @@ fun RunningFormTab(forms: List<RunningFormEntity>, today: LocalDate, colors: Cha
 
     OutlinedButton(onClick = onAnalyse, Modifier.heightIn(min = 48.dp)) { Text("Analyse avec le coach") }
     Text(
-        "Le coach lit ces mesures (get_running_form) et ne propose un travail de force, de pliométrie, de cadence ou des gammes que si les données le justifient, avec le niveau de preuve.",
+        "Le coach lit ces mesures et ne propose un travail de force, de pliométrie, de cadence ou des gammes que si les données le justifient, avec le niveau de preuve.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

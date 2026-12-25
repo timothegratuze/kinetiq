@@ -32,6 +32,7 @@ internal val DATA_SENT = listOf(
     "ton profil, tes objectifs et la mémoire du coach ;",
     "ton journal : ressenti, fatigue, courbatures, stress, douleur, notes, habitudes du soir, et ton statut (malade, voyage, reprise) ;",
     "tes données COROS : VFC, sommeil, FC de repos, stress, pas, charge, activités, fiches et tours de séance, foulée, muscu, prédictions, calendrier ;",
+    "tes séances de muscu notées dans l'app et tes séances types ;",
     "tes courses et leurs résultats, la météo du lieu choisi, les jours d'indisponibilité de l'agenda si tu l'as activé ;",
     "la discussion elle-même.",
 )

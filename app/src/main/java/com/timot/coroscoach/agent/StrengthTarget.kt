@@ -42,6 +42,16 @@ object StrengthTarget {
         else -> base(pref)
     }
 
+    /** Ligne d'une semaine de l'onglet Plan : séances faites et prévues face à la cible ; dit ce qui manque. */
+    fun weekLine(target: Int, done: Int, planned: Int): String {
+        val parts = listOfNotNull(
+            "$done faite${if (done > 1) "s" else ""}".takeIf { done > 0 },
+            "$planned prévue${if (planned > 1) "s" else ""}".takeIf { planned > 0 },
+        ).ifEmpty { listOf("aucune prévue") }
+        val missing = target - done - planned
+        return "Muscu : ${parts.joinToString(", ")} sur $target visée${if (target > 1) "s" else ""}" + if (missing > 0) " · $missing à placer" else ""
+    }
+
     /** Ligne du brief et du contexte : cible, d'où elle vient, et séances faites la semaine d'avant si connues. */
     fun line(pref: Preference, week: FrameWeekEntity?, doneLastWeek: Int? = null): String {
         val n = forWeek(pref, week)

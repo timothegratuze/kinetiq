@@ -41,6 +41,22 @@ class SwimParserTest {
     }
 
     @Test
+    fun `format COROS du 17 decembre, etapes melees aux longueurs et bassin absent`() {
+        // Chaque étape (4 échauffement, 2 travail, 3 repos, 5 retour au calme) suit ses longueurs et les récapitule.
+        fun lengths(n: Int) = List(n) { """{"distance":2000,"time":24.0,"strokes":9,"avgSwolf":33,"mode":0}""" }
+        fun step(m: Int, mode: Int) = """{"distance":${m * 100},"time":${m * 1.2},"strokes":${m / 2},"avgSwolf":33,"mode":$mode}"""
+        val drill = """{"distance":2000,"time":35.0,"mode":0}"""
+        val rest = """{"time":20.0,"mode":3}"""
+        val laps = lengths(5) + step(100, 4) + drill + step(20, 2) + rest + lengths(3) + step(60, 2) + rest + lengths(3) + step(60, 2) + rest + lengths(4) + step(80, 5)
+        val json = """{"sportType":300,"lapGroups":[{"type":1,"laps":[${laps.joinToString(",")}]},{"type":2,"lapDistance":32000,"laps":[{"distance":32000,"time":420.0}]}]}"""
+        val s = SwimParser.summarize(activity, json)!!
+        assertEquals(20.0, s.poolLengthM!!, 0.0)
+        assertEquals(15, s.lengths) // les récapitulatifs ne sont pas des longueurs
+        assertEquals(15, s.crawlLengths)
+        assertEquals(60.0, s.longestContinuousM, 0.0) // ni l'échauffement (100 m), ni le retour au calme (80 m)
+    }
+
+    @Test
     fun `reference sur la meilleure moitie`() {
         fun l(swolf: Int) = SwimParser.Lap(2000.0, 20.0, 8, swolf)
         // 6 longueurs : meilleure moitié 30, 31, 32 -> 31 ; la brasse (45+) n'y entre pas.

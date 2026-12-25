@@ -1,6 +1,7 @@
 package com.timot.coroscoach.work
 
 import com.timot.coroscoach.agent.ActivityDetailParser
+import com.timot.coroscoach.agent.ActivityDetailSync
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -42,6 +43,7 @@ import com.timot.coroscoach.data.db.DebriefStatus
 import com.timot.coroscoach.data.db.Role
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
 /**
  * Tâche du soir (22 h par défaut), un seul réveil : séances course/vélo du jour et de la veille (RPE), courses et
@@ -137,6 +139,10 @@ class DebriefActionReceiver : BroadcastReceiver() {
 object DebriefFlow {
     private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
+    /** Séance encore en cours : sa fin est attendue 4 jours (le plus long des ultras), et cherchée jusqu'à 7 jours en arrière. */
+    private const val LIVE_MAX_DAYS = 4L
+    private const val LIVE_WINDOW_DAYS = 7L
+
     /** RPE rapide : on demande ensuite si l'athlète veut l'analyse IA (sauf réglage « toujours analyser »). */
     suspend fun recordRpe(context: Context, container: AppContainer, debrief: ActivityDebriefEntity, rpe: Int) {
         val withRpe = debrief.copy(rpe = rpe)
@@ -193,21 +199,44 @@ object DebriefFlow {
      * notification, l'app ouvre l'écran Débrief ; un ressenti déjà saisi dans COROS y est prérempli.
      */
     suspend fun scanNew(context: Context, container: AppContainer, notify: Boolean): List<ActivityDebriefEntity> {
-        val text = container.snapshot.fetch(SnapshotSection.ACTIVITIES, DateWindow(-1, 0)) ?: return emptyList()
+        val today = container.today()
+        // Séance encore en cours à la dernière lecture (course de plus d'un jour, montre resynchronisée tard) : relue même
+        // partie avant hier, sinon elle finirait sans débrief ni résultat de course.
+        val live = container.syncMemo.live()?.takeIf { (day, _) -> !day.isBefore(today.minusDays(LIVE_WINDOW_DAYS)) }
+        val back = live?.let { ChronoUnit.DAYS.between(it.first, today).toInt() } ?: 0
+        val text = container.snapshot.fetch(SnapshotSection.ACTIVITIES, DateWindow(-maxOf(1, back), 0)) ?: return emptyList()
         runCatchingCancellable {
             container.dashboardSync.storeActivities(text)
             container.syncMemo.mark(com.timot.coroscoach.data.SyncMemo.Kind.ACTIVITIES)
         }
         val known = container.db.debriefs().allIds().toSet()
         val firstRun = known.isEmpty()
-        val today = container.today()
-        val recent = setOf(today.toString(), today.minusDays(1).toString())
+        val days = setOf(today.toString(), today.minusDays(1).toString())
         val news = mutableListOf<ActivityDebriefEntity>()
-        ActivityRecordsParser.parse(text).filter { it.labelId !in known }.forEach { record ->
+        val records = ActivityRecordsParser.parse(text)
+        var running: ActivityRecord? = null
+        records.forEach { record ->
+            if (record.labelId in known) {
+                if (record.date in days) refreshMeasures(container, record)
+                return@forEach
+            }
+            val recent = record.date in days || record.labelId == live?.second
+            // Détail COROS des séances du jour et de la veille (tous sports) : charge, effets, ressenti, tours.
+            val reading = if (recent) readDetail(container, record) else null
+            // Encore en cours sur la montre : distance et durée partielles, sous le même identifiant que la séance finie.
+            // Rien n'est noté (ni débrief, ni résultat de course) : la prochaine lecture la prendra comme nouvelle. Vue en
+            // cours la dernière fois et fiche illisible aujourd'hui : on ne sait pas si elle est finie, même attente. Au-delà
+            // de quelques jours, COROS n'aura jamais la fin : notée avec ce qu'il a.
+            val unfinished = reading is ActivityDetailSync.Reading.InProgress ||
+                record.labelId == live?.second && reading !is ActivityDetailSync.Reading.Done
+            if (unfinished && record.date >= today.minusDays(LIVE_MAX_DAYS).toString()) {
+                running = record
+                return@forEach
+            }
             val isStrength = record.isStrength
             val alreadyEntered = isStrength && container.db.strength().on(record.date).any { StrengthParser.labels(it).isNotEmpty() }
-            val freshRunOrBike = !firstRun && record.isRunOrBike && record.date in recent
-            val freshStrength = !firstRun && isStrength && record.date in recent && !alreadyEntered
+            val freshRunOrBike = !firstRun && record.isRunOrBike && recent
+            val freshStrength = !firstRun && isStrength && recent && !alreadyEntered
             val fresh = freshRunOrBike || freshStrength
             val race = if (record.isRunOrBike) container.db.races().on(record.date) else null
             val entity = ActivityDebriefEntity(
@@ -223,11 +252,7 @@ object DebriefFlow {
             )
             container.db.debriefs().upsert(entity)
             race?.let { recordRaceResult(container, it, record) }
-            // Détail COROS des séances du jour et de la veille (tous sports) : charge, effets, ressenti, tours.
-            val detail = if (record.date in recent) {
-                container.db.metrics().activitiesBetween(record.date, record.date).firstOrNull { it.labelId == record.labelId }
-                    ?.let { runCatchingCancellable { container.details.fetch(it) }.getOrNull() }
-            } else null
+            val detail = (reading as? ActivityDetailSync.Reading.Done)?.detail
             if (freshStrength) {
                 if (notify) Notifier.showStrengthPrompt(context, entity)
                 news += entity
@@ -247,7 +272,33 @@ object DebriefFlow {
                 news += entity
             }
         }
+        // Séance suivie que COROS n'a pas rendue cette fois : elle reste suivie.
+        val followed = running
+        when {
+            followed != null -> container.syncMemo.markLive(LocalDate.parse(followed.date), followed.labelId)
+            records.any { it.labelId == live?.second } -> container.syncMemo.markLive()
+        }
         return news
+    }
+
+    private suspend fun readDetail(container: AppContainer, record: ActivityRecord, force: Boolean = false): ActivityDetailSync.Reading? =
+        container.db.metrics().activity(record.labelId)?.let { runCatchingCancellable { container.details.read(it, force) }.getOrNull() }
+
+    /**
+     * Séance déjà notée dont COROS donne maintenant d'autres mesures (lue une première fois avant la fin, ou corrigée dans
+     * l'app COROS) : chiffres, fiche, tours, séries et résultat de course relus. Le ressenti, la note et l'analyse du
+     * coach ne changent pas. COROS sans réponse (fiche ou séries) : rien ne change, nouvel essai à la prochaine lecture.
+     */
+    private suspend fun refreshMeasures(container: AppContainer, record: ActivityRecord) {
+        val debrief = container.db.debriefs().get(record.labelId) ?: return
+        if (debrief.stats == record.stats()) return
+        if (readDetail(container, record, force = true) !is ActivityDetailSync.Reading.Done) return
+        if (record.isStrength) {
+            val reread = runCatchingCancellable { container.strengthSync.enrich(since = record.date, reread = setOf(record.labelId)) }.getOrDefault(0)
+            if (reread == 0) return
+        }
+        container.db.debriefs().setMeasures(record.labelId, record.stats(), record.block)
+        if (record.isRunOrBike) container.db.races().on(record.date)?.takeIf { it.debriefLabelId == record.labelId }?.let { recordRaceResult(container, it, record) }
     }
 
     /** Bouton de test : notifie la dernière séance course/vélo (7 j) ; une séance déjà connue garde son RPE, sa note et son débrief. */
@@ -389,7 +440,8 @@ object DebriefFlow {
         }.getOrNull()
         val trigger = buildString {
             appendLine("[Débrief automatique] Séance réalisée :")
-            appendLine(debrief.details)
+            // Titre choisi dans COROS : une donnée, qui ne peut pas imiter les bornes du contexte.
+            appendLine(com.timot.coroscoach.agent.Prompts.neutralize(debrief.details))
             appendLine()
             appendLine("labelId : ${debrief.labelId} · sportType : ${debrief.sportType}")
             if (planned.isNotEmpty()) appendLine("Séance(s) prévue(s) ce jour-là : ${planned.joinToString(" + ")}")

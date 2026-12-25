@@ -6,7 +6,7 @@ import org.junit.Test
 class NotificationIdsTest {
     @Test
     fun `les plages d'identifiants ne se chevauchent pas`() {
-        val fixed = setOf(Notifier.CHECKIN_ID, Notifier.CHECKIN_PROGRESS_ID, Notifier.DEBRIEF_PROGRESS_ID, Notifier.DEEP_PROGRESS_ID, Notifier.AGENDA_ID, Notifier.FAILURE_ID, Notifier.COROS_DISCONNECTED_ID)
+        val fixed = setOf(Notifier.CHECKIN_ID, Notifier.CHECKIN_PROGRESS_ID, Notifier.DEBRIEF_PROGRESS_ID, Notifier.DEEP_PROGRESS_ID, Notifier.AGENDA_ID, Notifier.FAILURE_ID, Notifier.COROS_DISCONNECTED_ID, Notifier.GYM_REST_ID, Notifier.GYM_REST_OVER_ID)
         // Anciennes collisions : course n° 3 (1004 + 3 = agenda), discussion n° 1001 (= check-in).
         val races = (1L..500L).map(Notifier::raceReminderId).toSet()
         val conversations = (1L..5_000L).map(Notifier::conversationNotificationId).toSet()

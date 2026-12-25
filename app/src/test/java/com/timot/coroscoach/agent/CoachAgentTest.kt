@@ -204,6 +204,36 @@ class CoachAgentTest {
     }
 
     @Test
+    fun `plusieurs lectures COROS dans une reponse - faites ensemble, resultats dans l'ordre des appels`() = runBlocking {
+        val conversationId = db.conversations().insert(ConversationEntity(title = "t"))
+        db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.USER, content = "Où j'en suis ?"))
+        val names = listOf("querySleepData", "queryRestingHeartRate", "queryHrvAssessment")
+        // Chaque lecture attend que les trois soient parties : une par une, le tour resterait bloqué.
+        val together = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val inFlight = java.util.concurrent.atomic.AtomicInteger()
+        val coros = object : CorosTools {
+            override suspend fun tools() = names.map { ToolSpec(it, it, null, null, null, readOnlyHint = true) }
+            override suspend fun call(name: String, arguments: JsonObject): ToolOutcome {
+                if (inFlight.incrementAndGet() == names.size) together.complete(Unit)
+                together.await()
+                return ToolOutcome("données de $name", isError = false)
+            }
+            override suspend fun snapshot() = "Instantané factice"
+        }
+        val calls = names.mapIndexed { i, n -> toolCall("c$i", n, JsonObject(emptyMap())) }
+        val llm = ScriptedLlm(
+            mutableListOf(
+                LlmResponse(null, calls, raw(*calls.toTypedArray()), "tool_calls"),
+                LlmResponse("Tout va bien.", emptyList(), null, "stop"),
+            ),
+        )
+        kotlinx.coroutines.withTimeout(10_000) { agent(llm, coros).run(conversationId) }
+        val results = db.messages().list(conversationId).filter { it.role == Role.TOOL }
+        assertEquals(listOf("c0", "c1", "c2"), results.map { it.toolCallId })
+        assertEquals(names.map { "données de $it" }, results.map { it.content })
+    }
+
+    @Test
     fun `correcteur - regle bloquante renvoyee a l'IA sans carte, vigilance sur la carte`() = runBlocking {
         val conversationId = db.conversations().insert(ConversationEntity(title = "t"))
         db.messages().insert(MessageEntity(conversationId = conversationId, role = Role.USER, content = "Ajoute un footing"))

@@ -10,6 +10,9 @@
     <!-- Agenda du téléphone, en lecture seule et sur option : indisponibilités (voyages, journées entières). -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Minuteur de repos à la salle : la fin du repos sonne à l'heure, téléphone verrouillé. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
     <queries>
         <intent>
@@ -81,6 +84,11 @@
         <!-- RPE rapide après une séance (boutons de la notification). -->
         <receiver
             android:name=".work.DebriefActionReceiver"
+            android:exported="false" />
+
+        <!-- Séance en salle : fin du repos (alarme) et boutons de la notification. -->
+        <receiver
+            android:name=".work.GymReceiver"
             android:exported="false" />
 
         <!-- Widget d'écran d'accueil (Glance). -->

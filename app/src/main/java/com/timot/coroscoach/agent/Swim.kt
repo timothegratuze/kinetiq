@@ -17,21 +17,27 @@ import kotlin.math.ceil
 /**
  * Tours d'une séance de piscine (`queryActivityLapData`, sport 300) → résumé du suivi natation, sans IA.
  *
- * Réponse du MCP officiel (sondée le 24/11/2026) : JSON avec `lapGroups` ; type 1 = longueurs (et repos de fin),
- * type 2 = étapes de la séance structurée, type 3 = tout dans l'ordre (longueurs, éducatifs, repos). Distances en cm
- * (`lapDistance` 2000 = bassin de 20 m), temps en s, `strokes` et `avgSwolf` par longueur. **Pas de type de nage** :
- * le SWOLF de référence est la médiane de la meilleure moitié des longueurs (le crawl tant qu'il domine la séance),
- * et une longueur compte comme du crawl quand son SWOLF reste à 20 % de cette référence (la brasse est au-delà).
+ * Réponse du MCP officiel : JSON avec `lapGroups`, distances en cm, temps en s, `strokes` et `avgSwolf` par longueur.
+ * - Depuis la mise à jour du 17/12/2026 (constaté le 23/12/2026) : type 1 = tout dans l'ordre, chaque étape de la séance
+ *   structurée après ses longueurs (`mode` 0 longueur, 2 travail, 3 repos, 4 échauffement, 5 retour au calme) ; bassin
+ *   absent, c'est la distance d'une longueur.
+ * - Avant (sondée le 24/11/2026) : type 1 = longueurs (et repos de fin), type 2 = étapes, type 3 = tout dans l'ordre
+ *   (longueurs, éducatifs, repos) ; `lapDistance` 2000 = bassin de 20 m.
+ *
+ * **Pas de type de nage** : le SWOLF de référence est la médiane de la meilleure moitié des longueurs (le crawl tant
+ * qu'il domine la séance), et une longueur compte comme du crawl quand son SWOLF reste à 20 % de cette référence (la
+ * brasse est au-delà).
  */
 object SwimParser {
-    /** 2 : distance sans pause mesurée hors échauffement ; 3 : hors retour au calme aussi. */
-    const val VERSION = 3
+    /** 2 : distance sans pause mesurée hors échauffement ; 3 : hors retour au calme aussi ; 4 : format du 17/12/2026. */
+    const val VERSION = 4
     /** Sport COROS de la natation en piscine. */
     const val SPORT_TYPE = 300
     private const val MIN_LENGTHS = 4
     private const val CRAWL_MARGIN = 1.2
 
-    data class Lap(val distanceCm: Double, val seconds: Double, val strokes: Int, val swolf: Int)
+    /** [mode] : 0 pour une longueur, sinon étape de la séance (format du 17/12/2026). */
+    data class Lap(val distanceCm: Double, val seconds: Double, val strokes: Int, val swolf: Int, val mode: Int = 0)
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -51,7 +57,7 @@ object SwimParser {
 
     private fun lap(o: JsonObject): Lap {
         fun num(k: String) = o[k]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: 0.0
-        return Lap(num("distance"), num("time"), num("strokes").toInt(), num("avgSwolf").toInt())
+        return Lap(num("distance"), num("time"), num("strokes").toInt(), num("avgSwolf").toInt(), num("mode").toInt())
     }
 
     private fun Lap.isLength() = distanceCm > 0 && strokes > 0 && swolf > 0
@@ -102,14 +108,16 @@ object SwimParser {
 
     fun summarize(activity: ActivityLogEntity, text: String): SwimSessionEntity? {
         val g = groups(text) ?: return null
-        val (pool, lengthsGroup) = g[1] ?: return null
-        val lengths = lengthsGroup.filter { it.isLength() }
+        val (pool, laps) = g[1] ?: return null
+        val steps = laps.filter { it.mode != 0 }
+        val lengths = laps.filter { it.mode == 0 && it.isLength() }
         val ref = reference(lengths)
-        val ordered = mainSet(g[3]?.second ?: lengthsGroup, g[2]?.second)
+        // Étapes mêlées aux longueurs : une étape nagée récapitule ses longueurs, un repos ou un éducatif coupe la suite.
+        val ordered = if (steps.isEmpty()) mainSet(g[3]?.second ?: laps, g[2]?.second) else mainSet(laps.filter { it.mode == 0 || it.distanceCm <= 0 }, steps)
         return SwimSessionEntity(
             labelId = activity.labelId,
             date = activity.date,
-            poolLengthM = pool,
+            poolLengthM = pool ?: lengths.groupingBy { it.distanceCm / 100 }.eachCount().maxByOrNull { it.value }?.key,
             lengths = lengths.size,
             crawlLengths = ref?.let { r -> lengths.count { it.swolf <= r * CRAWL_MARGIN } } ?: 0,
             swolfCrawl = ref,
@@ -132,7 +140,7 @@ class SwimSync(
             .take(max)
         if (pending.isEmpty()) return 0
         val sessions = pending.mapInParallel { a ->
-            mcp.callForActivity(StrengthSync.LAP_TOOL, a)?.let { SwimParser.summarize(a, it) }
+            mcp.callForActivity(StrengthSync.LAP_TOOL, a)?.takeUnless(LiveActivity::inProgress)?.let { SwimParser.summarize(a, it) }
         }.filterNotNull()
         if (sessions.isNotEmpty()) db.swim().upsert(sessions)
         return sessions.size

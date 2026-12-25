@@ -7,6 +7,12 @@
     <string name="channel_problems_desc">COROS déconnecté, coach indisponible</string>
     <string name="channel_progress">Tâches en cours</string>
     <string name="channel_progress_desc">Analyse en cours, sans son</string>
+    <string name="channel_rest">Fin de repos à la salle</string>
+    <string name="channel_rest_desc">Son et vibration quand le repos entre deux séries est terminé</string>
+    <string name="shortcut_gym">Muscu</string>
+    <string name="shortcut_gym_long">Démarrer ou reprendre la muscu</string>
+    <string name="shortcut_journal">Mon ressenti</string>
+    <string name="shortcut_journal_long">Remplir le journal du matin</string>
     <string name="widget_name">KINÉTIQ — séance du jour</string>
     <string name="widget_description">Séance du jour, récupération et prochaine course.</string>
 </resources>

@@ -35,8 +35,9 @@ import androidx.room.RoomDatabase
         FrameWeekEntity::class,
         SwimSessionEntity::class,
         AiUsageEntity::class,
+        StrengthProgramEntity::class,
     ],
-    version = 36,
+    version = 37,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
@@ -94,6 +95,8 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 34, to = 35),
         // Adaptation de la charpente au volume réalisé.
         AutoMigration(from = 35, to = 36),
+        // Séances types de muscu (nouvelle table) : rien d'existant ne change.
+        AutoMigration(from = 36, to = 37),
     ],
 )
 abstract class CoachDatabase : RoomDatabase() {
@@ -123,6 +126,7 @@ abstract class CoachDatabase : RoomDatabase() {
     abstract fun frames(): FrameDao
     abstract fun swim(): SwimDao
     abstract fun aiUsage(): AiUsageDao
+    abstract fun programs(): StrengthProgramDao
 
     companion object {
         fun build(context: Context): CoachDatabase =

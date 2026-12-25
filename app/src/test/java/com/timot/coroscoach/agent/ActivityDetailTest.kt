@@ -130,6 +130,37 @@ class ActivityDetailTest {
         assertTrue(LapAnalysis.needsReread("", recent = true))
     }
 
+    /** Tour au format du 17/12/2026 : [mode] 0 automatique, 1 manuel, sinon étape (2 travail, 3 repos, 4 échauffement, 5 retour au calme). */
+    private fun step(mode: Int, pace: Int, hr: Int, km: Double, cadence: Int = 164) = lap(pace, hr, km, cadence = cadence).dropLast(1) + ""","mode":$mode}"""
+
+    private fun watch(steps: List<String>) = LapAnalysis.split("""{"lapGroups":[${laps(2, steps)},${laps(-1, listOf(lap(300, 155, km = 10.0)))}]}""")
+
+    @Test
+    fun `fractionne en 1000 m au format du 17 decembre, etapes pas prises pour des tours au km`() {
+        val reps = (0 until 6).flatMap { listOf(step(2, 245, 168 + it, 1.0, cadence = 176), step(3, 400, 150, 0.2)) }
+        val (km, structured) = watch(listOf(step(4, 340, 138, 2.0)) + reps + step(5, 350, 148, 1.0))
+        assertEquals(0 to 14, km.size to structured.size)
+        val r = LapAnalysis.analyze(km, structured, isKey = true, title = "6 x 1000 m", run = true)!!
+        assertTrue(r.text, r.text.contains("Fractionné : 6 répétitions à 4:05/km"))
+        // Le retour au calme n'est pas une fin de sortie fatiguée.
+        assertFalse(r.text, r.text.contains("Foulée, début → fin"))
+        assertTrue(r.text, r.text.contains("Étapes : 2,0 km 5:40 138 · 1,0 km 4:05 168 · 200 m 6:40 150 · 1,0 km 4:05 169 · "))
+    }
+
+    @Test
+    fun `tempo en trois etapes au format du 17 decembre, tours gardes`() {
+        val (km, structured) = watch(listOf(step(4, 330, 140, 2.0), step(2, 262, 168, 6.0), step(5, 345, 150, 2.0)))
+        assertEquals(0 to 3, km.size to structured.size)
+        assertTrue(LapAnalysis.isContinuous(km, structured))
+        val r = LapAnalysis.analyze(km, structured, isKey = true, title = "Tempo 6 km", run = true)!!
+        assertEquals("Étapes : 2,0 km 5:30 140 · 6,0 km 4:22 168 · 2,0 km 5:45 150 (distance, allure/km, FC)", r.text)
+        // Le recalage des allures y retrouve le bloc de travail.
+        assertEquals(listOf(6000.0), PaceDrift.work(LapAnalysis.decode(LapAnalysis.store(structured))).map { it.distanceM })
+        // Sortie libre avec un tour manuel : toujours lue au km.
+        val (free, none) = watch(List(5) { step(0, 340, 140, 1.0) } + step(1, 340, 141, 0.9) + step(0, 345, 142, 0.32))
+        assertEquals(7 to 0, free.size to none.size)
+    }
+
     @Test
     fun `reponse de tours illisible, seance laissee a relire`() {
         assertTrue(LapAnalysis.readable("""{"lapGroups":[]}"""))

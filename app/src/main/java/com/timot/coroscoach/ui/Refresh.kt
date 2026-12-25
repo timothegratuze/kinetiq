@@ -51,9 +51,12 @@ object SyncAge {
 
 /** Erreur technique (réseau, COROS, quota) → phrase compréhensible ; le détail brut reste dans le journal technique. */
 object FriendlyError {
+    /** Tables locales nommées d'après une séance : une erreur de base n'est pas une session COROS expirée. */
+    private val TABLES = Regex("""\w+_sessions|session_labels""")
+
     /** Session COROS expirée ou révoquée : réessayer ne sert à rien, il faut se reconnecter. */
     fun isSession(raw: String?): Boolean {
-        val low = raw.orEmpty().lowercase()
+        val low = raw.orEmpty().lowercase().replace(TABLES, "")
         if (listOf("unable to resolve host", "unknownhost", "failed to connect", "timeout", "timed out").any { it in low }) return false
         return listOf("401", "403", "unauthorized", "forbidden", "revoked", "non connecté", "not connected", "session").any { it in low }
     }
