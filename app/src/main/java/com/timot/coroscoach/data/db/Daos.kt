@@ -332,6 +332,10 @@ interface ActivityDetailDao {
 
     @Upsert
     suspend fun upsert(detail: ActivityDetailEntity)
+
+    /** Tours gardés [before] remplacés par [after], sans toucher au reste ; rien si la séance a été relue entre-temps. */
+    @Query("UPDATE activity_details SET laps = :after WHERE labelId = :labelId AND laps = :before")
+    suspend fun replaceLaps(labelId: String, before: String, after: String): Int
 }
 
 @Dao

@@ -125,20 +125,52 @@ object LapAnalysis {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Tour gardé en base : distance (m), durée (s), allure brute et corrigée (s/km), FC. */
+    /**
+     * Tour gardé en base : distance (m), durée (s), allure brute et corrigée (s/km), FC moyenne et maximale. FC max à 0 :
+     * COROS ne la donne pas ; absente : tour gardé avant qu'elle ne le soit (25/12/2026), à relire une fois ([lacksMaxHr]).
+     */
     @Serializable
-    private data class Stored(val d: Double, val s: Double, val p: Double? = null, val a: Double? = null, val h: Int? = null)
+    private data class Stored(val d: Double, val s: Double, val p: Double? = null, val a: Double? = null, val h: Int? = null, val m: Int? = null)
 
-    /** Tours gardés pour la comparaison avec la même séance et la répartition de l'intensité (JSON compact). */
+    /** Tours gardés pour la comparaison avec la même séance, la répartition de l'intensité et la FC max observée (JSON compact). */
     fun encode(laps: List<Lap>): String =
-        json.encodeToString(STORED, laps.map { Stored(it.distanceM.round1(), it.seconds.round1(), it.paceSec?.round1(), it.adjustedPaceSec?.round1(), it.hr) })
+        json.encodeToString(STORED, laps.map { Stored(it.distanceM.round1(), it.seconds.round1(), it.paceSec?.round1(), it.adjustedPaceSec?.round1(), it.hr, it.maxHr ?: 0) })
 
-    fun decode(text: String?): List<Lap> {
-        if (text.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString(STORED, text) }.getOrDefault(emptyList()).map {
-            Lap(it.d, it.s, it.p, it.a, it.h, null, null, null, null, null)
-        }
+    private fun parse(text: String?): List<Stored> =
+        if (text.isNullOrBlank()) emptyList() else runCatching { json.decodeFromString(STORED, text) }.getOrDefault(emptyList())
+
+    /** Tours gardés, relus. Sans distance, durée ni allure : étape dont seules les FC sont connues ([withMaxHr]). */
+    fun decode(text: String?): List<Lap> = parse(text).map { lap ->
+        Lap(lap.d, lap.s, lap.p, lap.a, lap.h, null, null, null, null, null, maxHr = lap.m?.takeIf { it > 0 })
     }
+
+    /** Tours gardés avant leur FC max. Sans FC moyenne (vélo sans capteur), il n'y a rien à relire. */
+    fun lacksMaxHr(stored: String?): Boolean = parse(stored).any { it.h != null && it.m == null }
+
+    /**
+     * Tours gardés [stored], complétés de la FC max des mêmes tours dans la réponse COROS [text] ; absente, elle est notée
+     * 0 pour ne pas redemander la séance à chaque synchro. Aucun tour gardé n'est remplacé : depuis le 17/12/2026, COROS ne
+     * redonne plus les tours au km d'une séance structurée, et ses étapes à leur place changeraient la répartition de
+     * l'intensité et le recalage des allures. Elles sont ajoutées réduites à leurs FC : sans distance ni allure, seule la
+     * FC max observée ([HrMax]) les lit.
+     */
+    fun withMaxHr(stored: String, text: String): String {
+        val laps = parse(stored)
+        // Sans la séance entière (-1) : sa FC moyenne laisserait passer un pic du capteur pendant l'échauffement.
+        val groups = groups(text).filterKeys { it != -1 }.values
+        val same = groups.firstOrNull { group ->
+            group.size == laps.size && group.zip(laps).all { (lap, kept) -> near(lap.distanceM, kept.d) && near(lap.seconds, kept.s) }
+        }
+        val completed = if (same != null) {
+            laps.zip(same) { kept, lap -> kept.copy(m = lap.maxHr ?: 0) }
+        } else {
+            laps.map { it.copy(m = 0) } + groups.flatten().filter { it.hr != null && it.maxHr != null }.map { Stored(0.0, 0.0, h = it.hr, m = it.maxHr) }
+        }
+        return json.encodeToString(STORED, completed)
+    }
+
+    /** Même mesure, aux arrondis de COROS près. */
+    private fun near(a: Double, b: Double): Boolean = abs(a - b) <= maxOf(1.0, b * 0.01)
 
     private val STORED = ListSerializer(Stored.serializer())
 
@@ -513,6 +545,24 @@ class ActivityDetailSync(private val mcp: CorosMcpClient, private val db: CoachD
                 db.details().upsert(withLaps(d, activity, laps, reread = true))
                 true
             } ?: false
+        }.count { it }
+    }
+
+    /**
+     * FC max des tours gardés avant qu'elle ne le soit, sur la période de [HrMax] : relus une fois, au plus [max] par
+     * passage, FC moyenne la plus haute d'abord (la FC max observée est là). Seule la FC max est ajoutée
+     * ([LapAnalysis.withMaxHr]) : ni l'analyse, ni la foulée, ni les tours gardés ne changent.
+     */
+    suspend fun enrichMaxHr(max: Int = 6, today: java.time.LocalDate = java.time.LocalDate.now()): Int {
+        val since = today.minusDays(HrMax.WINDOW_DAYS).toString()
+        val activities = db.metrics().activitiesSince(since).filter { isRunOrBike(it) }.associateBy { it.labelId }
+        val pending = db.details().between(since, today.toString())
+            .filter { it.labelId in activities && LapAnalysis.lacksMaxHr(it.laps) }
+            .sortedByDescending { d -> LapAnalysis.decode(d.laps).maxOf { it.hr ?: 0 } }.take(max)
+        return pending.mapInParallel { d ->
+            val stored = d.laps ?: return@mapInParallel false
+            val text = call(StrengthSync.LAP_TOOL, activities.getValue(d.labelId))?.takeIf(LapAnalysis::readable) ?: return@mapInParallel false
+            db.details().replaceLaps(d.labelId, stored, LapAnalysis.withMaxHr(stored, text)) > 0
         }.count { it }
     }
 

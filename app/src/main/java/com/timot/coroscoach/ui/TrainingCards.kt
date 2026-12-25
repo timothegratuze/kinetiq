@@ -179,14 +179,16 @@ fun ZoneUpdateCard(container: AppContainer, modifier: Modifier = Modifier, visib
 @Composable
 fun HrMaxCard(container: AppContainer, modifier: Modifier = Modifier, visible: Boolean = true, onPresent: (Boolean) -> Unit = {}) {
     val snack = LocalSnack.current
-    val profile by remember { container.db.profile().observe() }.collectAsStateWithLifecycle(null)
+    // Profil enveloppé : « pas encore lu » ne se confond pas avec un profil sans FC max, qui ferait une proposition.
+    val profileRead by remember { container.db.profile().observe().map { Done(it) } }.collectAsStateWithLifecycle(null)
     val settings by container.settings.flow.collectAsStateWithLifecycle(null)
     val s = settings
-    val detection by produceState<Done<HrMax.Proposal?>?>(null, profile?.zones, s?.hrMaxDismissed) {
-        if (s != null) value = Done(runCatchingCancellable {
+    val zones = profileRead?.let { it.value?.zones.orEmpty() }
+    val detection by produceState<Done<HrMax.Proposal?>?>(null, zones, s?.hrMaxDismissed) {
+        if (s != null && zones != null) value = Done(runCatchingCancellable {
             val today = LocalDate.now()
             val details = container.db.details().between(today.minusDays(HrMax.WINDOW_DAYS).toString(), today.toString())
-            HrMax.detect(details, profile?.zones.orEmpty(), s.hrMaxDismissed, today)
+            HrMax.detect(details, zones, s.hrMaxDismissed, today)
         }.getOrNull())
     }
     val detected = detection
