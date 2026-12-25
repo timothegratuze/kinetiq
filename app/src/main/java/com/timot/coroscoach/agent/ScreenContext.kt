@@ -18,13 +18,17 @@ object ScreenContext {
     private const val MAX_PLAN_ROWS = 40
     private val DAY = DateTimeFormatter.ofPattern("dd/MM")
 
-    /** [reason] : raison donnée à la proposition de la séance, si elle a été écrite par le coach ou Argon. */
-    fun plan(rows: List<PlanRow>, reason: (PlanRow) -> String? = { null }): String = buildString {
+    /**
+     * [swimPace] : durée des natations comme à l'écran ([PlanView.seconds]). [reason] : raison donnée à la proposition de la
+     * séance, si elle a été écrite par le coach ou Argon.
+     */
+    fun plan(rows: List<PlanRow>, swimPace: Int? = null, reason: (PlanRow) -> String? = { null }): String = buildString {
         appendLine("Écran Plan : calendrier COROS des 4 prochaines semaines, lu à l'instant.")
         if (rows.isEmpty()) appendLine("(calendrier vide ou illisible)")
         rows.take(MAX_PLAN_ROWS).forEach { r ->
             append("- ${r.date ?: r.isoDate ?: "?"} · ${r.title}")
             if (r.details.isNotBlank()) append(" · ${r.details}")
+            PlanView.swimNote(r, swimPace)?.let { append(" ($it)") }
             reason(r)?.let { append(" · pourquoi : $it") }
             appendLine()
         }

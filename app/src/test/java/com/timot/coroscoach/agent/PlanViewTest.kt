@@ -1,8 +1,10 @@
 package com.timot.coroscoach.agent
 
 import com.timot.coroscoach.agent.DashboardStats.SportCategory
+import com.timot.coroscoach.data.db.ActivityLogEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -49,9 +51,55 @@ class PlanViewTest {
 
     @Test
     fun `faits lisibles`() {
-        assertEquals("7,4 km · 45 min · charge 49", PlanView.facts("Distance: 7.43 km · Estimated Time: 45:16 · Load: 49 TL"))
-        assertEquals("10 km · 1 h 35 · Ascent: 120 m", PlanView.facts("Distance: 10.00 km · Estimated Time: 1:35:00 · Ascent: 120 m"))
-        assertEquals("", PlanView.facts(""))
+        fun facts(details: String) = PlanView.facts(row("EF 40'", details = details))
+        assertEquals("7,4 km · 45 min · charge 49", facts("Distance: 7.43 km · Estimated Time: 45:16 · Load: 49 TL"))
+        assertEquals("10 km · 1 h 35 · Ascent: 120 m", facts("Distance: 10.00 km · Estimated Time: 1:35:00 · Ascent: 120 m"))
+        assertEquals("", facts(""))
+    }
+
+    private fun swim(date: String, km: Double?, seconds: Int?, sport: String = "Pool Swim") = ActivityLogEntity("$date-$sport", date, sport, "Séance", seconds, km)
+
+    @Test
+    fun `allure de nage - mediane des cinq dernieres natations`() {
+        val swims = listOf(
+            swim("2026-10-12", 1.0, 2100),
+            swim("2026-10-10", 1.0, 1900),
+            swim("2026-10-08", 0.8, 1600),
+            swim("2026-10-06", 1.0, 2200),
+            swim("2026-10-04", 1.0, 1800),
+        )
+        assertEquals(200, PlanView.swimPace(swims.shuffled()))
+        assertNull("trop peu de natations", PlanView.swimPace(swims.take(2)))
+        // Plus anciennes, montre oubliée en marche, distance absente, autre sport : sans effet.
+        val noise = listOf(swim("2026-09-01", 1.0, 3000), swim("2026-09-02", 1.0, 3000), swim("2026-10-13", 1.0, 7200), swim("2026-10-14", null, 1800), swim("2026-10-14", 10.0, 3000, "Outdoor Run"))
+        assertEquals(200, PlanView.swimPace(swims + noise))
+    }
+
+    @Test
+    fun `natation prevue - duree d'apres les natations faites`() {
+        fun swimRow(details: String) = row("Natation technique", "2026-10-19", details)
+        val coros = swimRow("Distance: 1.20 km · Estimated Time: 7:00")
+        assertEquals("1,2 km · ≈ 40 min", PlanView.facts(coros, 200))
+        assertEquals("≈ 40 min d'après les dernières natations faites, pauses comprises", PlanView.swimNote(coros, 200))
+        assertEquals("sans durée COROS", "1,2 km · ≈ 40 min · charge 20", PlanView.facts(swimRow("Distance: 1.20 km · Load: 20 TL"), 200))
+
+        // Trop peu de natations faites : une durée impossible à nager est tue, une durée plausible est gardée.
+        assertEquals("1,2 km", PlanView.facts(coros))
+        assertNull(PlanView.swimNote(coros, null))
+        val plausible = swimRow("Distance: 1.20 km · Estimated Time: 45:00")
+        assertEquals("1,2 km · 45 min", PlanView.facts(plausible))
+        // Durée COROS plus longue que l'estimation : c'est elle qui compte.
+        assertEquals("1,2 km · 45 min", PlanView.facts(plausible, 200))
+        assertNull(PlanView.swimNote(plausible, 200))
+        // Natation au temps, sans distance : rien à estimer.
+        assertEquals("30 min", PlanView.facts(swimRow("Estimated Time: 30:00"), 200))
+
+        val run = row("EF 40'", "2026-10-20", "Distance: 7.43 km · Estimated Time: 45:16")
+        assertEquals("autre sport inchangé", "7,4 km · 45 min", PlanView.facts(run, 200))
+        assertEquals("Semaine du 19 oct. · 2 séances · 1 h 25", PlanView.weekLabel(PlanView.weeks(listOf(coros, run), 200).single(), today))
+        assertEquals("Semaine du 19 oct. · 2 séances · 45 min", PlanView.weekLabel(PlanView.weeks(listOf(coros, run)).single(), today))
+        assertEquals("calculs de charge : durée COROS gardée", 420, KeyWeather.estimatedSeconds(coros))
+        assertTrue(ScreenContext.plan(listOf(coros), 200).endsWith("· Distance: 1.20 km · Estimated Time: 7:00 (≈ 40 min d'après les dernières natations faites, pauses comprises)"))
     }
 
     @Test
