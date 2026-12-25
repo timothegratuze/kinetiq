@@ -72,9 +72,19 @@ class StrengthEntry(private val db: CoachDatabase, private val labeler: Strength
         )
     }
 
-    /** Série de l'écran de séance : exercice (vide = non nommé), répétitions, charge (0 = poids du corps), RPE. */
+    /**
+     * Série de l'écran de séance : exercice (vide = non nommé), répétitions, charge (0 = poids du corps), RPE. Sans nom,
+     * [block] et [zone] gardent ce que la montre dit de l'exercice ([StrengthSet]) : à montrer, jamais à enregistrer.
+     */
     @Serializable
-    data class Row(val exercise: String, val reps: Int, val weightKg: Double, val rpe: Double? = null)
+    data class Row(
+        val exercise: String,
+        val reps: Int,
+        val weightKg: Double,
+        val rpe: Double? = null,
+        val block: Int = 0,
+        val zone: String = "",
+    )
 
     /**
      * Séance du [date] telle qu'elle est connue, pour l'écran de saisie. [labelId] : séance COROS du jour (null : séance
@@ -101,7 +111,10 @@ class StrengthEntry(private val db: CoachDatabase, private val labeler: Strength
             )
         }
         val applied = StrengthParser.applyLabels(watch, labels).first.map {
-            Row(if (StrengthParser.isGeneric(it.exercise)) "" else it.exercise, it.reps, it.weightKg, it.rpe)
+            // Exercice nommé : sans numéro ni zone. Une série ajoutée ou retirée le décale sur les séries du voisin, dont il
+            // aurait alors le numéro et la zone.
+            if (StrengthParser.isGeneric(it.exercise)) Row("", it.reps, it.weightKg, it.rpe, it.block, it.zone)
+            else Row(it.exercise, it.reps, it.weightKg, it.rpe)
         }
         return Draft(target, applied, watch = true, note = "Séance COROS du ${date.format(DAY)} : ${watch.size} séries enregistrées par la montre.")
     }

@@ -120,7 +120,16 @@ object StrengthParser {
         else -> weightKg * (1 + reps / 30.0)
     }
     private val GENERIC = setOf("", "whole body")
-    private val ZONES = setOf("arms", "back", "chest", "core", "legs/hips", "shoulders")
+
+    /** Zones que COROS donne à la place d'un nom d'exercice, et leur nom à l'écran. */
+    private val ZONES = mapOf(
+        "arms" to "Bras",
+        "back" to MuscleGroup.BACK.label,
+        "chest" to MuscleGroup.CHEST.label,
+        "core" to MuscleGroup.CORE.label,
+        "legs/hips" to "Jambes / hanches",
+        "shoulders" to MuscleGroup.SHOULDERS.label,
+    )
 
     /** Nom changé par COROS le 17/12/2026 : l'ancien est gardé, sinon l'historique de l'exercice se couperait en deux. */
     private val RENAMED = mapOf("Squats" to "Squat")
@@ -145,6 +154,9 @@ object StrengthParser {
         debrief.sportType == SPORT_TYPE || DashboardStats.category(debrief.sport) == DashboardStats.SportCategory.STRENGTH
 
     fun isGeneric(exercise: String): Boolean = exercise.trim().lowercase() in GENERIC
+
+    /** Zone du corps d'une série ([StrengthSet.zone]) en français. */
+    fun zoneLabel(zone: String): String = ZONES[zone.lowercase()] ?: zone
 
     /** Tours avec répétitions, récapitulatifs compris, dans l'ordre de la séance. */
     fun laps(text: String): List<StrengthSet> {
