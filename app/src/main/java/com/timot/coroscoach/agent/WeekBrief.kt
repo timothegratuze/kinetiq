@@ -82,7 +82,7 @@ object WeekBrief {
                 appendLine("Déjà au calendrier COROS cette semaine (jamais modifiées : pour en changer une, crée la nouvelle et indique l'ancienne dans `remplace`, l'athlète la supprimera) :")
                 planned.forEach { r ->
                     val day = r.isoDate?.let { LocalDate.parse(it).format(DAY) } ?: "?"
-                    appendLine("- $day « ${r.title} »" + (r.idInPlan?.let { " (idInPlan $it)" } ?: "") + PlanView.facts(r.details).takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
+                    appendLine("- $day « ${r.title} »" + (r.idInPlan?.let { " (idInPlan $it)" } ?: "") + PlanView.facts(r).takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())
                 }
             }
         }

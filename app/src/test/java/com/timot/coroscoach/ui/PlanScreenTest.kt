@@ -11,6 +11,7 @@ import com.timot.coroscoach.agent.PlanRow
 import com.timot.coroscoach.agent.PlanView
 import com.timot.coroscoach.agent.SnapshotSection
 import com.timot.coroscoach.data.Settings
+import com.timot.coroscoach.data.db.ActivityLogEntity
 import com.timot.coroscoach.data.db.StrengthSessionEntity
 import com.timot.coroscoach.testutil.FakeCoros
 import com.timot.coroscoach.testutil.TestCoachApp
@@ -24,7 +25,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.LocalDate
 
-/** Onglet Plan : la muscu du jour s'ouvre en salle, et chaque semaine dit où en est la muscu. */
+/** Onglet Plan : la muscu du jour s'ouvre en salle, chaque semaine dit où en est la muscu, et une natation a une durée réaliste. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w400dp-h1200dp")
 class PlanScreenTest {
@@ -36,16 +37,16 @@ class PlanScreenTest {
 
     private fun done(date: LocalDate) = StrengthSessionEntity("manual-$date-1", date.toString(), 0.0, 3, 15, 0, "[]")
 
-    /** Écran avec, dans COROS, une séance de muscu aujourd'hui ; une séance visée par semaine. */
-    private fun show() {
+    /** Écran avec, dans COROS, une séance aujourd'hui (muscu par défaut) ; une séance de muscu visée par semaine. */
+    private fun show(title: String = "Muscu jambes", details: String = "Estimated Time: 1:00:00") {
         val today = LocalDate.now()
-        app.coros.onTool = { name, _ -> FakeCoros.Reply.Text(if (name == SnapshotSection.SCHEDULE.tool) "$today\nMuscu jambes\nEstimated Time: 1:00:00\n" else "{}") }
+        app.coros.onTool = { name, _ -> FakeCoros.Reply.Text(if (name == SnapshotSection.SCHEDULE.tool) "$today\n$title\n$details\n" else "{}") }
         runBlocking {
             app.connectCoros()
             app.container.settings.update { it.copy(strengthSessions = 1) }
         }
         compose.setContent { MaterialTheme { PlanScreen(app.container, openChat = {}, openGym = { opened++ }) } }
-        compose.waitUntil(20_000) { compose.onAllNodesWithText("Muscu jambes").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
@@ -62,6 +63,17 @@ class PlanScreenTest {
         show()
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Muscu : 1 faite sur 1 visée").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Démarrer").assertDoesNotExist()
+    }
+
+    @Test
+    fun `natation du jour - duree d'apres les natations faites`() {
+        val swims = (2L..4L).map { LocalDate.now().minusDays(it * 7).toString() }.map { ActivityLogEntity("swim-$it", it, "Pool Swim", "Piscine", 2000, 1.0) }
+        runBlocking { app.container.db.metrics().upsertActivities(swims) }
+        show("Natation technique", "Distance: 1.20 km\nEstimated Time: 7:00")
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("1,2 km · ≈ 40 min").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("40 min prévues").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Natation technique").performScrollTo().performClick()
+        compose.onNodeWithText("Durée affichée : ≈ 40 min d'après les dernières natations faites, pauses comprises.").assertExists()
     }
 
     @Test

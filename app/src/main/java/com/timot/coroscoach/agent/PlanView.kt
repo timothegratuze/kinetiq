@@ -1,5 +1,6 @@
 package com.timot.coroscoach.agent
 
+import com.timot.coroscoach.data.db.ActivityLogEntity
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
@@ -22,6 +23,14 @@ object PlanView {
     private val DAY = DateTimeFormatter.ofPattern("EEEE d MMM", Locale.FRENCH)
     private val SHORT = DateTimeFormatter.ofPattern("d MMM", Locale.FRENCH)
 
+    /** Natations faites prises pour estimer une durée : les 5 dernières sur 90 jours, 3 au moins. */
+    const val SWIM_DAYS = 90L
+    private const val SWIM_LAST = 5
+    private const val SWIM_MIN = 3
+
+    /** Secondes par 100 m d'une vraie séance, pauses comprises : hors de là, mesure ou estimation fausse. */
+    private val SWIM_PACE = 60..600
+
     fun category(row: PlanRow): DashboardStats.SportCategory = category(row.title)
 
     fun category(title: String): DashboardStats.SportCategory = when {
@@ -42,13 +51,46 @@ object PlanView {
     /** « 1 h 35 », « 45 min ». */
     fun duration(seconds: Int): String = Durations.short((seconds / 60.0).roundToInt())
 
+    /** Secondes par 100 m des dernières natations faites, pauses comprises (médiane) ; null s'il y en a trop peu. */
+    fun swimPace(activities: List<ActivityLogEntity>): Int? = activities
+        .filter { DashboardStats.category(it.sport) == DashboardStats.SportCategory.SWIM }
+        .sortedByDescending { it.date }
+        .mapNotNull { a ->
+            val hundreds = a.distanceKm?.takeIf { it > 0 }?.times(10) ?: return@mapNotNull null
+            a.durationSeconds?.let { (it / hundreds).roundToInt() }?.takeIf { it in SWIM_PACE }
+        }
+        .take(SWIM_LAST).takeIf { it.size >= SWIM_MIN }?.sorted()?.let { it[it.size / 2] }
+
+    /**
+     * Durée à afficher : celle de COROS, sauf en natation où il annonce quelques minutes pour 1 km. Elle vient alors des
+     * natations faites ([swimPace]) ; sans elles, une durée impossible à nager est tue. Les calculs de charge gardent la
+     * durée de COROS ([KeyWeather.estimatedSeconds]) : une minute de nage pèse bien moins qu'une minute de course.
+     */
+    fun seconds(row: PlanRow, swimPace: Int?): Int? {
+        val coros = KeyWeather.estimatedSeconds(row)
+        val hundreds = km(row)?.takeIf { it > 0 && category(row) == DashboardStats.SportCategory.SWIM }?.times(10) ?: return coros
+        if (swimPace == null) return coros?.takeIf { it >= hundreds * SWIM_PACE.first }
+        return maxOf((hundreds * swimPace).roundToInt(), coros ?: 0)
+    }
+
+    /** « ≈ 31 min » : durée tirée des natations faites ; null quand celle de COROS est gardée. */
+    private fun swimTime(row: PlanRow, swimPace: Int?): String? =
+        seconds(row, swimPace)?.takeIf { it != KeyWeather.estimatedSeconds(row) }?.let { "≈ ${duration(it)}" }
+
+    /** D'où vient une durée qui n'est pas celle de COROS ; null sinon. */
+    fun swimNote(row: PlanRow, swimPace: Int?): String? =
+        swimTime(row, swimPace)?.let { "$it d'après les dernières natations faites, pauses comprises" }
+
     /** « Distance: 7.43 km · Estimated Time: 45:16 · Load: 49 TL » → « 7,4 km · 45 min · charge 49 » (le reste tel quel). */
-    fun facts(details: String): String = details.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ") { item ->
-        DISTANCE.find(item)?.groupValues?.get(1)?.toDoubleOrNull()?.let { km ->
-            String.format(Locale.FRENCH, "%.1f", km).removeSuffix(",0") + " km"
-        } ?: TIME.find(item)?.groupValues?.get(1)?.let(FitnessParser::seconds)?.let(::duration)
-            ?: LOAD.find(item)?.groupValues?.get(1)?.let { "charge $it" }
-            ?: item
+    fun facts(row: PlanRow, swimPace: Int? = null): String {
+        val items = row.details.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }
+        val time = swimTime(row, swimPace) ?: seconds(row, swimPace)?.let(::duration)
+        val timed = items.any(TIME::matches)
+        return items.flatMap { item ->
+            DISTANCE.find(item)?.groupValues?.get(1)?.toDoubleOrNull()?.let { km ->
+                listOfNotNull(String.format(Locale.FRENCH, "%.1f", km).removeSuffix(",0") + " km", time.takeIf { !timed })
+            } ?: if (TIME.matches(item)) listOfNotNull(time) else listOf(LOAD.find(item)?.groupValues?.get(1)?.let { "charge $it" } ?: item)
+        }.joinToString(" · ")
     }
 
     /** En-tête d'un jour : « Aujourd'hui · vendredi 16 oct. », « Demain · … », sinon « Samedi 24 oct. ». */
@@ -63,10 +105,10 @@ object PlanView {
 
     data class Day(val date: LocalDate, val rows: List<PlanRow>)
 
-    /** Semaine (du lundi) : séances, durée estimée totale. */
-    data class Week(val start: LocalDate, val days: List<Day>) {
+    /** Semaine (du lundi) : séances, durée estimée totale (natations d'après [swimPace]). */
+    data class Week(val start: LocalDate, val days: List<Day>, val swimPace: Int? = null) {
         val sessions: Int get() = days.sumOf { it.rows.size }
-        val seconds: Int get() = days.sumOf { d -> d.rows.sumOf { KeyWeather.estimatedSeconds(it) ?: 0 } }
+        val seconds: Int get() = days.sumOf { d -> d.rows.sumOf { seconds(it, swimPace) ?: 0 } }
 
         /** Charge COROS prévue (somme des « Load » des séances) ; 0 si COROS n'en donne pas. */
         val load: Int get() = days.sumOf { d -> d.rows.sumOf { load(it) ?: 0 } }
@@ -87,13 +129,13 @@ object PlanView {
     }
 
     /** Séances datées, regroupées par semaine puis par jour, dans l'ordre du calendrier. */
-    fun weeks(rows: List<PlanRow>): List<Week> = rows
+    fun weeks(rows: List<PlanRow>, swimPace: Int? = null): List<Week> = rows
         .mapNotNull { r -> r.isoDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }?.let { it to r } }
         .groupBy({ it.first }, { it.second })
         .toSortedMap()
         .map { (date, list) -> Day(date, list) }
         .groupBy { DashboardStats.weekStart(it.date) }
-        .map { (start, days) -> Week(start, days) }
+        .map { (start, days) -> Week(start, days, swimPace) }
 
     /** « Semaine du 19 oct. · 5 séances · 6 h 10 ». */
     fun weekLabel(week: Week, today: LocalDate): String {

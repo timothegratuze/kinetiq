@@ -96,6 +96,7 @@ import com.timot.coroscoach.ui.theme.KColors
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -190,6 +191,10 @@ fun PlanScreen(
     // Activités lues en direct : une séance récupérée (« Récupérer ma séance », tâche du soir) passe aussitôt à « Faite ».
     val activities by remember(monday) { container.db.metrics().observeActivitiesSince(monday.minusDays(1).toString()) }
         .collectAsStateWithLifecycle(emptyList())
+    // Durée des natations prévues, d'après celles déjà faites : celle de COROS est bien trop courte.
+    val swimPace by remember(monday) {
+        container.db.metrics().observeActivitiesSince(monday.minusDays(PlanView.SWIM_DAYS).toString()).map(PlanView::swimPace)
+    }.collectAsStateWithLifecycle(null)
     val todayIso = LocalDate.now().toString()
     val todayPlanned = (state as? PlanState.Loaded)?.rows.orEmpty().filter { it.isoDate == todayIso }
     val compliance = remember(pastPlanned, todayPlanned, activities) {
@@ -255,7 +260,7 @@ fun PlanScreen(
                     }
                 },
                 actions = {
-                    AskCoachPill { onAskCoach("Plan", ScreenContext.plan(rows.orEmpty(), reasons::of)) }
+                    AskCoachPill { onAskCoach("Plan", ScreenContext.plan(rows.orEmpty(), swimPace, reasons::of)) }
                     IconButton(onClick = refresh) { Icon(Icons.Filled.Refresh, contentDescription = "Rafraîchir") }
                 },
             )
@@ -272,7 +277,7 @@ fun PlanScreen(
             is PlanState.Loaded -> {
                 val today = LocalDate.now()
                 val pastRows = past.map { it.planned }
-                val weeks = remember(s.rows, later.rows, pastRows) { PlanView.weeks(pastRows + s.rows + later.rows) }
+                val weeks = remember(s.rows, later.rows, pastRows, swimPace) { PlanView.weeks(pastRows + s.rows + later.rows, swimPace) }
                 val maxLoad = weeks.maxOfOrNull { it.load } ?: 0
                 val known = remember(s.rows, later.rows, written) { SwapPlanner.known(s.rows + later.rows, written) }
                 val undated = s.rows.filter { it.isoDate == null }
@@ -307,6 +312,7 @@ fun PlanScreen(
                     }
                     SessionCard(
                         row = row,
+                        swimPace = swimPace,
                         why = why,
                         swapTargets = targets,
                         onSwap = { target ->
@@ -330,7 +336,7 @@ fun PlanScreen(
                         onAskModify = if (rowDate == null || rowDate.isBefore(today)) null else {
                             {
                                 onAskSession(
-                                    ScreenContext.plan(rows.orEmpty(), reasons::of) + "\nSéance que l'athlète veut modifier : ${row.isoDate} · ${row.title}.",
+                                    ScreenContext.plan(rows.orEmpty(), swimPace, reasons::of) + "\nSéance que l'athlète veut modifier : ${row.isoDate} · ${row.title}.",
                                     "Je voudrais modifier la séance « ${row.title} » (${PlanView.dayLabel(rowDate, today).lowercase()}) : ",
                                 )
                             }
@@ -577,6 +583,7 @@ private fun statusLabel(status: PlanCompliance.Status): String = when (status) {
 @Composable
 private fun SessionCard(
     row: PlanRow,
+    swimPace: Int?,
     why: String?,
     swapTargets: List<SwapPlanner.Session>,
     onSwap: (SwapPlanner.Session) -> Unit,
@@ -630,7 +637,7 @@ private fun SessionCard(
                             color = if (status == PlanCompliance.Status.MISSED) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         )
                         // Chaleur prévue : simple indice, les allures à ralentir sont dans la carte ouverte.
-                        listOfNotNull(PlanView.facts(row.details).takeIf { it.isNotBlank() }, "Chaleur prévue".takeIf { heat != null })
+                        listOfNotNull(PlanView.facts(row, swimPace).takeIf { it.isNotBlank() }, "Chaleur prévue".takeIf { heat != null })
                             .joinToString(" · ").takeIf { it.isNotBlank() }?.let {
                                 Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
@@ -667,6 +674,9 @@ private fun SessionCard(
                     heat?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     row.details.split(" · ").map { it.trim() }.filter { it.isNotEmpty() }.takeIf { it.isNotEmpty() }?.let { items ->
                         Text("Détail COROS : " + items.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    PlanView.swimNote(row, swimPace)?.let {
+                        Text("Durée affichée : $it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     why?.let {
                         Text("Pourquoi cette séance", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)

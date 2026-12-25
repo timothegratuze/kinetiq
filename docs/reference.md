@@ -377,7 +377,7 @@ Chaque exécution est notée dans le **journal technique** (*Réglages → Outil
 
 **Imposées par COROS**
 - Création de séances et de plans : **course, vélo et trail uniquement**. La force et la natation se planifient seulement depuis la bibliothèque existante (natation : modèles « Natation S1 » à « S6 », placés par le brief de la semaine selon la progression calculée par l'app, le même jour qu'une course si besoin).
-- Natation : le MCP officiel ne donne pas le type de nage par longueur ; le crawl est estimé d'après le SWOLF.
+- Natation : le MCP officiel ne donne pas le type de nage par longueur ; le crawl est estimé d'après le SWOLF. La durée prévue d'une natation (`Estimated Time`) est bien trop courte, quelques minutes pour 1 km : le Plan affiche celle de tes dernières natations.
 - Dates entre aujourd'hui et J+90. Un plan dure de 4 à 16 semaines et démarre sous 14 jours.
 - **Impossible de déplacer ou supprimer** une séance planifiée : le coach en modifie le contenu, le reste se fait dans l'app COROS.
 - Requêtes santé limitées à 7 jours. Les données doivent être synchronisées de la montre vers le cloud COROS.
