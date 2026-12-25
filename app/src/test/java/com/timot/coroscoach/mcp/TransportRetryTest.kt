@@ -72,7 +72,7 @@ class TransportRetryTest {
             }
         }
 
-        private fun serve(client: Socket) = client.use {
+        private fun serve(client: Socket): Unit = client.use {
             val input = it.getInputStream().buffered()
             val output = it.getOutputStream()
             while (true) {

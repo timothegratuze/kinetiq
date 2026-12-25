@@ -449,11 +449,11 @@ Quelques choix notables :
 ## Développement
 
 **Stack**
-- Gradle 9.8, AGP 9.4 (Kotlin intégré), Kotlin 2.4, KSP 2.3, compileSdk 37, targetSdk 36, minSdk 28 ;
-- Compose BOM 2026.09, core 1.19, lifecycle 2.11, navigation 2.10, Room 2.8, WorkManager 2.12, Glance 1.2 ;
-- Ktor 3.5, SDK MCP Kotlin 0.15, Tink 1.23.
+- Gradle 9.9, AGP 9.5 (Kotlin intégré), Kotlin 2.5, KSP 2.3, compileSdk 37.2, targetSdk 36, minSdk 28 ;
+- Compose BOM 2026.12, core 1.20, lifecycle 2.11, navigation 2.10, Room 2.8, WorkManager 2.12, Glance 1.2 ;
+- Ktor 3.6, SDK MCP Kotlin 0.16, Tink 1.24.
 
-Prérequis : JDK 17 et la plateforme Android 37 (`sdkmanager "platforms;android-37.0"`). AGP 9 compile le Kotlin lui-même : pas de plugin `org.jetbrains.kotlin.android` ; la version du compilateur (2.4, exigée par le SDK MCP) est fixée par le `kotlin-gradle-plugin` du `buildscript` racine. Le R8 d'AGP 9.4 lit les métadonnées de Kotlin 2.4 : plus de R8 forcé.
+Prérequis : JDK 17 et la plateforme Android 37.2 (`sdkmanager "platforms;android-37.2"`). AGP 9 compile le Kotlin lui-même : pas de plugin `org.jetbrains.kotlin.android` ; la version du compilateur (2.5 ; le SDK MCP 0.15 exigeait déjà 2.4) est fixée par le `kotlin-gradle-plugin` du `buildscript` racine. Le R8 d'AGP 9.5 lit les métadonnées de Kotlin 2.5 : plus de R8 forcé.
 
 ```bash
 ./gradlew ci                     # ce que vérifie la CI : tests, lint, build release
