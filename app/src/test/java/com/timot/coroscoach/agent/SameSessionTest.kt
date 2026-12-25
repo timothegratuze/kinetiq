@@ -51,14 +51,31 @@ class SameSessionTest {
     @Test
     fun `tours gardes relus a l'identique`() {
         val laps = listOf(
-            LapAnalysis.Lap(1000.0, 221.4, 221.4, 219.0, 165, 300, 180, 240, 120, 80),
+            LapAnalysis.Lap(1000.0, 221.4, 221.4, 219.0, 165, 300, 180, 240, 120, 80, maxHr = 178),
             LapAnalysis.Lap(12.0, 60.0, null, null, null, null, null, null, null, null),
         )
         val back = LapAnalysis.decode(LapAnalysis.encode(laps))
         assertEquals(listOf(1000.0 to 221.4, 12.0 to 60.0), back.map { it.distanceM to it.seconds })
         assertEquals(listOf(219.0, null), back.map { it.adjustedPaceSec })
-        assertEquals(listOf(165, null), back.map { it.hr })
+        assertEquals(listOf(165 to 178, null to null), back.map { it.hr to it.maxHr })
         assertEquals(emptyList<LapAnalysis.Lap>(), LapAnalysis.decode(null))
         assertEquals(emptyList<LapAnalysis.Lap>(), LapAnalysis.decode("pas du json"))
+    }
+
+    @Test
+    fun `tours gardes avant leur FC max, toujours lisibles`() {
+        val before = """[{"d":1000.0,"s":221.4,"p":221.4,"a":219.0,"h":165},{"d":12.0,"s":60.0}]"""
+        assertEquals(
+            listOf(
+                LapAnalysis.Lap(1000.0, 221.4, 221.4, 219.0, 165, null, null, null, null, null),
+                LapAnalysis.Lap(12.0, 60.0, null, null, null, null, null, null, null, null),
+            ),
+            LapAnalysis.decode(before),
+        )
+        assertTrue(LapAnalysis.lacksMaxHr(before))
+        // Gardés depuis, avec ou sans valeur de COROS ; aucune FC ; aucun tour : rien à relire.
+        assertFalse(LapAnalysis.lacksMaxHr(LapAnalysis.encode(LapAnalysis.decode(before))))
+        assertFalse(LapAnalysis.lacksMaxHr("""[{"d":1000.0,"s":120.0,"p":120.0}]"""))
+        assertFalse(LapAnalysis.lacksMaxHr("") || LapAnalysis.lacksMaxHr("[]") || LapAnalysis.lacksMaxHr(null))
     }
 }

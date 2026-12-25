@@ -48,7 +48,7 @@ class DashboardSync(
      */
     suspend fun sync(weeks: Int, today: LocalDate = LocalDate.now(), force: Boolean = false, onProgress: (Int, Int) -> Unit = { _, _ -> }) {
         val windows = (weeks + 1) / 2
-        val total = weeks + windows + (if (strength != null) 1 else 0) + (if (swim != null) 1 else 0) + (if (details != null) 3 else 0) + 2
+        val total = weeks + windows + (if (strength != null) 1 else 0) + (if (swim != null) 1 else 0) + (if (details != null) 4 else 0) + 2
         val done = AtomicInteger()
         fun step() = onProgress(done.incrementAndGet(), total)
         val failures = ConcurrentLinkedQueue<Throwable>()
@@ -98,6 +98,9 @@ class DashboardSync(
             step()
             // Tours gardés (même séance, intensité) des sorties détaillées avant qu'ils ne le soient.
             runCatchingCancellable { d.enrichLaps(since = since, today = today) }
+            step()
+            // FC max des tours gardés sans elle : 120 jours, quelle que soit la période affichée.
+            runCatchingCancellable { d.enrichMaxHr(today = today) }
             step()
         }
         // Prédictions de course du jour (trajectoire vers l'objectif), un appel.

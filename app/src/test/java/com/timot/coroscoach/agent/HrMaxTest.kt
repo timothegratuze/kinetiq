@@ -9,13 +9,13 @@ import java.time.LocalDate
 class HrMaxTest {
     private val today = LocalDate.of(2026, 11, 12)
 
-    /** Tours (FC moyenne, FC max) d'une séance. */
-    private fun detail(date: String, vararg laps: Pair<Int, Int>) = ActivityDetailEntity(
-        "run-$date", date,
-        laps = laps.joinToString(",", prefix = """{"lapGroups":[{"type":10,"laps":[""", postfix = "]}]}") { (avg, max) ->
+    /** Séance telle que la synchro la garde ([LapAnalysis.store]), d'après la réponse COROS : tours (FC moyenne, FC max). */
+    private fun detail(date: String, vararg laps: Pair<Int, Int>): ActivityDetailEntity {
+        val answer = laps.joinToString(",", prefix = """{"lapGroups":[{"type":10,"laps":[""", postfix = "]}]}") { (avg, max) ->
             """{"distance":100000,"time":240,"avgPace":240,"avgHr":$avg,"maxHr":$max}"""
-        },
-    )
+        }
+        return ActivityDetailEntity("run-$date", date, laps = LapAnalysis.store(LapAnalysis.split(answer).first))
+    }
 
     private val details = listOf(
         detail("2026-10-18", 176 to 186, 189 to 198),

@@ -94,7 +94,8 @@ object CorosProbe {
             appendLine()
             appendLine("${a.date} · ${a.title} · ${a.durationSeconds?.div(60)} min · ${a.distanceKm} km")
             val d = details[a.labelId]
-            val stored = d?.laps?.let(LapAnalysis::decode).orEmpty()
+            // Sans les étapes réduites à leurs FC (LapAnalysis.withMaxHr).
+            val stored = d?.laps?.let(LapAnalysis::decode).orEmpty().filter { it.seconds > 0 }
             appendLine(
                 "Gardé : " + when {
                     d == null -> "aucun détail"
