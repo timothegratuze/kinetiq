@@ -6,10 +6,10 @@ import java.time.format.DateTimeFormatter
 
 /**
  * FC max observée au-dessus de celle du profil (texte libre des zones, « FC max 190 ») : proposer de la mettre à jour,
- * puisque les zones de FC en dépendent (sans IA). Maximum des tours COROS (`maxHr`) des [WINDOW_DAYS] derniers jours,
- * en ne gardant qu'un tour dont la FC moyenne atteint au moins [MIN_AVG_SHARE] de son maximum, et une valeur confirmée
- * à [CONFIRM_BPM] bpm près par une autre séance : un pic du capteur (décrochage optique, accrochage sur la cadence) ne
- * se reproduit pas d'une séance à l'autre. Valeurs hors [PLAUSIBLE] ignorées.
+ * puisque les zones de FC en dépendent (sans IA). Maximum des tours gardés par la synchro ([LapAnalysis.decode]) sur les
+ * [WINDOW_DAYS] derniers jours, en ne gardant qu'un tour dont la FC moyenne atteint au moins [MIN_AVG_SHARE] de son
+ * maximum, et une valeur confirmée à [CONFIRM_BPM] bpm près par une autre séance : un pic du capteur (décrochage optique,
+ * accrochage sur la cadence) ne se reproduit pas d'une séance à l'autre. Valeurs hors [PLAUSIBLE] ignorées.
  */
 object HrMax {
     const val WINDOW_DAYS = 120L
@@ -37,8 +37,7 @@ object HrMax {
         // Une valeur par séance : son tour retenu le plus haut.
         val sessions = details.mapNotNull { d ->
             val date = runCatching { LocalDate.parse(d.date) }.getOrNull()?.takeIf { !it.isBefore(since) && !it.isAfter(today) } ?: return@mapNotNull null
-            val laps = d.laps?.let { LapAnalysis.groups(it).values.flatten() }.orEmpty()
-            laps.mapNotNull { lap ->
+            LapAnalysis.decode(d.laps).mapNotNull { lap ->
                 val max = lap.maxHr?.takeIf { it in PLAUSIBLE } ?: return@mapNotNull null
                 max.takeIf { lap.hr != null && lap.hr >= max * MIN_AVG_SHARE }
             }.maxOrNull()?.let { d.labelId to Observed(it, date) }

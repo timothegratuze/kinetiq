@@ -407,7 +407,8 @@ data class ActivityDetailEntity(
     val fetchedAt: Long = System.currentTimeMillis(),
     /**
      * Tours gardés (JSON compact, [com.timot.coroscoach.agent.LapAnalysis.encode]) : tours de la séance structurée,
-     * sinon tours au km. Comparaison avec la même séance et répartition de l'intensité ; null si pas encore relus.
+     * sinon tours au km. Comparaison avec la même séance, répartition de l'intensité et FC max observée ; null si pas
+     * encore relus.
      */
     val laps: String? = null,
 )
