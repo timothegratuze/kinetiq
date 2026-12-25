@@ -5,6 +5,9 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.timot.coroscoach.data.db.ActivityLogEntity
 import com.timot.coroscoach.testutil.FakeCoros
 import com.timot.coroscoach.testutil.TestCoachApp
+import com.timot.coroscoach.ui.SetForm
+import com.timot.coroscoach.ui.forms
+import com.timot.coroscoach.ui.toRows
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -94,6 +97,55 @@ class StrengthEntryTest {
         assertEquals(List(4) { SetDone(5, 70.0, 8.0) }, bench.series)
         // Relue : les séries nommées puis les autres, toujours sans nom.
         assertEquals(rows, entry.draft(day).rows)
+    }
+
+    /** Séance libre numérotée par la montre : charges variables, puis deux exercices au poids du corps qui se suivent. */
+    private val numbered = StrengthTest().numbered(
+        "Chest" to listOf(10 to 40.0, 8 to 45.0, 6 to 50.0),
+        "Back" to listOf(9 to 0.0, 7 to 0.0),
+        null to listOf(25 to 0.0, 20 to 0.0),
+    )
+
+    private suspend fun numberedEntry(labelId: String): StrengthEntry {
+        db.metrics().upsertActivities(listOf(ActivityLogEntity(labelId, day.toString(), "Strength", "Musculation", 3121, sportType = "402")))
+        return StrengthEntry(db, StrengthLabeler(db, { numbered }, { emptyList() }))
+    }
+
+    @Test
+    fun `seance libre numerotee par la montre, un seul nom par exercice`() = runBlocking {
+        val entry = numberedEntry("4815")
+        val opened = forms(entry.draft(day).rows)
+        assertEquals(listOf(1 to "Chest", 2 to "Back", 3 to ""), opened.map { it.block to it.zone })
+        assertEquals(listOf(3, 2, 2), opened.map { it.sets.size })
+        assertEquals(listOf("", "", ""), opened.map { it.name })
+        // Une série oubliée par la montre, ajoutée au premier exercice : les suivants glissent d'une série, pas de nom.
+        val names = listOf("Développé couché", "Tractions", "Gainage")
+        val named = opened.mapIndexed { i, f -> f.copy(name = names[i], sets = if (i == 0) f.sets + SetForm("4", "52,5", 9.0) else f.sets) }
+        val saved = entry.saveSession(day, toRows(named).first!!, today)
+        assertTrue(saved.text, saved is StrengthEntry.Result.Saved)
+        val reopened = forms(entry.draft(day).rows)
+        assertEquals(named.map { it.name to it.sets }, reopened.map { it.name to it.sets })
+        assertEquals(
+            listOf("Développé couché" to listOf(10, 8, 6, 4), "Tractions" to listOf(9, 7), "Gainage" to listOf(25, 20)),
+            StrengthParser.exercises(db.strength().get("4815")!!).map { e -> e.name to e.series.map { it.reps } },
+        )
+    }
+
+    @Test
+    fun `seance libre numerotee nommee en partie, la zone n'est jamais un nom`() = runBlocking {
+        val entry = numberedEntry("4816")
+        val opened = forms(entry.draft(day).rows)
+        // Exercice sans nom au milieu : refusé, même avec une zone.
+        val hole = entry.saveSession(day, toRows(listOf(opened[0], opened[1], opened[2].copy(name = "Gainage"))).first!!, today)
+        assertTrue(hole.text, hole is StrengthEntry.Result.Error)
+        assertNull(db.strength().get("4816"))
+        val saved = entry.saveSession(day, toRows(listOf(opened[0].copy(name = "Développé couché")) + opened.drop(1)).first!!, today)
+        assertTrue(saved.text, saved is StrengthEntry.Result.Saved)
+        assertEquals(listOf("Développé couché"), StrengthParser.exercises(db.strength().get("4816")!!).map { it.name })
+        // Relue : les autres attendent toujours leur nom, un bloc chacun, avec leur zone.
+        val reopened = forms(entry.draft(day).rows)
+        assertEquals(listOf("Développé couché", "", ""), reopened.map { it.name })
+        assertEquals(opened.drop(1), reopened.drop(1))
     }
 
     @Test

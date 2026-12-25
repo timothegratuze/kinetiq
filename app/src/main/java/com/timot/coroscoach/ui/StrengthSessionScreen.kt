@@ -57,6 +57,7 @@ import com.timot.coroscoach.AppContainer
 import com.timot.coroscoach.agent.MuscleGroup
 import com.timot.coroscoach.agent.Muscles
 import com.timot.coroscoach.agent.StrengthEntry
+import com.timot.coroscoach.agent.StrengthParser
 import com.timot.coroscoach.agent.plainText
 import com.timot.coroscoach.data.runCatchingCancellable
 import com.timot.coroscoach.work.Notifier
@@ -103,20 +104,30 @@ internal fun exerciseSuggestions(query: String, known: List<String>, limit: Int 
 /** Valeurs de RPE proposées : 6 à 10 par demi-point (échelle en répétitions en réserve, Zourdos 2016). */
 internal val RPE_VALUES: List<Double> = (12..20).map { it / 2.0 }
 
-/** Exercice à l'écran : nom et séries (texte saisi, converti à l'enregistrement). */
-internal data class ExerciseForm(val name: String, val sets: List<SetForm>)
+/**
+ * Exercice à l'écran : nom et séries (texte saisi, converti à l'enregistrement). [block] et [zone] : ce que la montre dit
+ * d'un exercice sans nom ([StrengthEntry.Row]).
+ */
+internal data class ExerciseForm(val name: String, val sets: List<SetForm>, val block: Int = 0, val zone: String = "")
 
 internal data class SetForm(val reps: String, val kg: String, val rpe: Double?)
 
 private fun kgText(v: Double) = if (v <= 0) "" else String.format(Locale.FRENCH, if (v % 1.0 == 0.0) "%.0f" else "%.1f", v)
 
-/** Séries consécutives du même exercice regroupées en un bloc ; les séries sans nom forment des blocs à nommer. */
+/**
+ * Séries consécutives du même exercice regroupées en un bloc ; les séries sans nom forment des blocs à nommer, un par
+ * exercice que la montre a numéroté.
+ */
 internal fun forms(rows: List<StrengthEntry.Row>): List<ExerciseForm> = rows.fold(mutableListOf<ExerciseForm>()) { acc, r ->
     val set = SetForm(if (r.reps > 0) r.reps.toString() else "", kgText(r.weightKg), r.rpe)
     val last = acc.lastOrNull()
-    // Séance libre : sans nom, un changement de charge annonce souvent un nouvel exercice.
-    val same = last != null && last.name == r.exercise && (r.exercise.isNotBlank() || last.sets.last().kg == set.kg)
-    if (same) acc[acc.lastIndex] = last!!.copy(sets = last.sets + set) else acc += ExerciseForm(r.exercise, listOf(set))
+    val same = last != null && last.name == r.exercise && when {
+        r.exercise.isNotBlank() -> true
+        r.block > 0 || last.block > 0 -> r.block == last.block
+        // Séance libre sans numéros (avant le 17/12/2026) : un changement de charge annonce souvent un nouvel exercice.
+        else -> last.sets.last().kg == set.kg
+    }
+    if (same) acc[acc.lastIndex] = last!!.copy(sets = last.sets + set) else acc += ExerciseForm(r.exercise, listOf(set), r.block, r.zone)
     acc
 }
 
@@ -133,11 +144,14 @@ internal fun toRows(forms: List<ExerciseForm>): Pair<List<StrengthEntry.Row>?, S
     return rows to null
 }
 
-/** Saisie aplatie en chaînes (nom, nombre de séries, puis répétitions, charge, RPE de chaque série) pour être gardée. */
+/**
+ * Saisie aplatie en chaînes pour être gardée : nom, « nombre de séries|numéro|zone », puis répétitions, charge, RPE de
+ * chaque série.
+ */
 internal fun flatten(forms: List<ExerciseForm>): List<String> = buildList {
     forms.forEach { f ->
         add(f.name)
-        add(f.sets.size.toString())
+        add("${f.sets.size}|${f.block}|${f.zone}")
         f.sets.forEach { s ->
             add(s.reps)
             add(s.kg)
@@ -146,14 +160,23 @@ internal fun flatten(forms: List<ExerciseForm>): List<String> = buildList {
     }
 }
 
-/** Inverse de [flatten] ; une liste incohérente s'arrête au dernier exercice complet. */
+/**
+ * Inverse de [flatten] ; une liste incohérente s'arrête au dernier exercice complet. Une saisie gardée avant une mise à jour
+ * de l'app n'a que le nombre de séries : elle est reprise, sans numéro ni zone.
+ */
 internal fun unflatten(flat: List<String>): List<ExerciseForm> {
     val out = mutableListOf<ExerciseForm>()
     var i = 0
     while (i + 1 < flat.size) {
-        val count = flat[i + 1].toIntOrNull()?.takeIf { it >= 0 && i + 2 + it * 3 <= flat.size } ?: break
+        val head = flat[i + 1].split('|', limit = 3)
+        val count = head[0].toIntOrNull()?.takeIf { it >= 0 && i + 2 + it * 3 <= flat.size } ?: break
         val start = i + 2
-        out += ExerciseForm(flat[i], List(count) { k -> SetForm(flat[start + k * 3], flat[start + k * 3 + 1], flat[start + k * 3 + 2].toDoubleOrNull()) })
+        out += ExerciseForm(
+            flat[i],
+            List(count) { k -> SetForm(flat[start + k * 3], flat[start + k * 3 + 1], flat[start + k * 3 + 2].toDoubleOrNull()) },
+            block = head.getOrNull(1)?.toIntOrNull() ?: 0,
+            zone = head.getOrNull(2).orEmpty(),
+        )
         i = start + count * 3
     }
     return out
@@ -390,12 +413,16 @@ private fun ExerciseCard(
                 label = { Text("Exercice ${index + 1}") },
                 singleLine = true,
                 modifier = Modifier.weight(1f).onFocusChanged { nameFocused = it.isFocused },
-                supportingText = form.name.takeIf { it.isNotBlank() }?.let { name ->
+                supportingText = if (form.name.isBlank() && form.zone.isEmpty()) null else {
                     {
-                        val groups = Muscles.groups(name)
-                        // Groupes reconnus à la couleur du domaine Force ; « non reconnu » reste neutre.
-                        if (groups == listOf(MuscleGroup.OTHER)) Text("Muscle non reconnu")
-                        else Text(groups.joinToString(" + ") { it.label }, color = KColors.Force)
+                        val groups = Muscles.groups(form.name)
+                        when {
+                            // Pas encore de nom : la zone vue par la montre aide à reconnaître l'exercice.
+                            form.name.isBlank() -> Text("Zone COROS : ${StrengthParser.zoneLabel(form.zone)}")
+                            // Groupes reconnus à la couleur du domaine Force ; « non reconnu » reste neutre.
+                            groups == listOf(MuscleGroup.OTHER) -> Text("Muscle non reconnu")
+                            else -> Text(groups.joinToString(" + ") { it.label }, color = KColors.Force)
+                        }
                     }
                 },
             )
