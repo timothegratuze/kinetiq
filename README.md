@@ -30,7 +30,7 @@ Pour aller plus loin :
 - Android 9 ou plus récent et un compte COROS.
 - Une clé API Gemini ([aistudio.google.com/apikey](https://aistudio.google.com/apikey)), facturation activée : sur le palier payant, tes données de santé ne servent pas à entraîner les modèles.
 - Facultatif : une clé MiMo de secours.
-- Pour compiler : JDK 17 et la plateforme Android 37.
+- Pour compiler : JDK 17 et la plateforme Android 37.2.
 
 **Installation**
 ```bash

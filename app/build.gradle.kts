@@ -37,7 +37,11 @@ val hasLocalHrModelTest = hasLocalHrModel && file("src/localModelTest/java/com/t
 
 android {
     namespace = "com.timot.coroscoach"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     sourceSets {
         getByName("main") {
