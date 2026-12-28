@@ -132,7 +132,7 @@ class StrengthLabeler(
     }
 
     private fun card(labels: List<StrengthLabel>) = labels.joinToString("\n") { l ->
-        declared(listOf(l)) + l.muscles.takeIf { it.isNotEmpty() }?.joinToString(" + ", " · ") { it.label }.orEmpty()
+        declared(listOf(l.copy(exercise = ActionSummary.oneLine(l.exercise)))) + l.muscles.takeIf { it.isNotEmpty() }?.joinToString(" + ", " · ") { it.label }.orEmpty()
     }
 
     private fun trimmed(labels: List<StrengthLabel>) = labels.map { it.copy(exercise = it.exercise.trim()) }.filter { it.exercise.isNotEmpty() && it.sets > 0 }

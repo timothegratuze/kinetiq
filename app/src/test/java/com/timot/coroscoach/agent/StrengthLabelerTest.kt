@@ -157,4 +157,12 @@ class StrengthLabelerTest {
         assertTrue(tools.applied(LocalTools.LABEL_STRENGTH, tools.execute(LocalTools.LABEL_STRENGTH, pinned)))
         assertEquals(listOf("Tractions"), StrengthParser.labels(db.strength().get("4809")).map { it.exercise })
     }
+
+    @Test
+    fun `nom d'exercice trompeur - une seule ligne sur la carte`() = runBlocking {
+        db.metrics().upsertActivities(listOf(ActivityLogEntity("4809", "2026-10-11", "Strength", "Musculation", 3121, sportType = "402")))
+        tools.execute(LocalTools.LABEL_STRENGTH, args("""{"date":"2026-10-11","exercises":[{"name":"Squat","sets":4}]}"""))
+        val card = tools.preview(LocalTools.LABEL_STRENGTH, args("""{"date":"2026-10-11","exercises":[{"name":"Tractions\nSquat ×4","sets":4}]}""")) as LocalTools.Preview.Card
+        assertEquals("Tractions␣Squat ×4 ×4", card.after)
+    }
 }

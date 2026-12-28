@@ -99,8 +99,11 @@ object ActionSummary {
     /** Caractères de contrôle, sauts de ligne et marques invisibles ou bidirectionnelles (sauf la liaison des emojis). */
     private val DECEPTIVE = Regex("""(?!\u200D)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]""")
 
-    /** Texte venu des arguments : coupé s'il est long, et incapable d'imiter une autre ligne de la carte. */
-    private fun String.clip() = (if (length > MAX_TEXT) take(MAX_TEXT) + "…" else this).replace(DECEPTIVE, "␣")
+    /** [text] sur une seule ligne, sans caractère invisible : il ne peut pas imiter une autre ligne d'une carte à valider. */
+    fun oneLine(text: String): String = text.replace(DECEPTIVE, "␣")
+
+    /** Texte venu des arguments, coupé s'il est long. */
+    private fun String.clip() = oneLine(if (length > MAX_TEXT) take(MAX_TEXT) + "…" else this)
 
     /** Texte entre guillemets échappés : une virgule ou un faux champ reste visiblement dans la valeur. */
     private fun display(p: JsonPrimitive): String {

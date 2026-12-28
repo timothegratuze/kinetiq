@@ -529,6 +529,12 @@ class LocalTools(
         )
     }
 
+    /** Valeur d'un champ sur une carte : une seule ligne, pour ne pas imiter le champ suivant. */
+    private fun cardValue(text: String) = ActionSummary.oneLine(text).ifBlank { "(vide)" }
+
+    /** Leçons sur une carte : une par ligne, précédées d'un tiret. */
+    private fun lessonLines(text: String) = text.lines().filter { it.isNotBlank() }.joinToString("\n") { "- " + ActionSummary.oneLine(it) }.ifEmpty { "(vide)" }
+
     /** Champs d'une course modifiables par update_race, en clair pour la carte. */
     private fun raceFields(r: RaceEntity): List<Pair<String, String>> {
         fun time(seconds: Int?) = seconds?.let(RaceResults::format).orEmpty()
@@ -572,8 +578,8 @@ class LocalTools(
             } else {
                 Preview.Card(
                     title = "Profil : " + changes.joinToString(", ") { it.first },
-                    before = changes.joinToString("\n") { "${it.first} : ${it.second.ifBlank { "(vide)" }}" },
-                    after = changes.joinToString("\n") { "${it.first} : ${it.third.ifBlank { "(vide)" }}" },
+                    before = changes.joinToString("\n") { "${it.first} : ${cardValue(it.second)}" },
+                    after = changes.joinToString("\n") { "${it.first} : ${cardValue(it.third)}" },
                 )
             }
         }
@@ -581,7 +587,7 @@ class LocalTools(
             val id = args[NOTE_ID]?.jsonPrimitive?.longOrNull
             val target = id?.let { db.memories().all().firstOrNull { m -> m.id == it } }
             when {
-                target != null -> Preview.Card(title = "Mémoire : supprimer « ${target.text.take(60)}${if (target.text.length > 60) "…" else ""} »", before = target.text, after = "(note supprimée)")
+                target != null -> Preview.Card(title = "Mémoire : supprimer « ${ActionSummary.oneLine(target.text.take(60))}${if (target.text.length > 60) "…" else ""} »", before = cardValue(target.text), after = "(note supprimée)")
                 id != null -> Preview.None("Note déjà supprimée.")
                 else -> Preview.None("Note #${args["numero"]?.jsonPrimitive?.intOrNull} introuvable.")
             }
@@ -603,7 +609,7 @@ class LocalTools(
             when {
                 race == null -> Preview.None("Course introuvable.")
                 race.lessons.orEmpty() == new -> Preview.None("Leçons déjà à jour : rien à valider.")
-                else -> Preview.Card(title = "Leçons de « ${race.name} » : remplacer", before = race.lessons.orEmpty().ifBlank { "(vide)" }, after = new)
+                else -> Preview.Card(title = "Leçons de « ${ActionSummary.oneLine(race.name)} » : remplacer", before = lessonLines(race.lessons.orEmpty()), after = lessonLines(new))
             }
         }
         UPDATE_RACE -> {
@@ -617,9 +623,9 @@ class LocalTools(
                     Preview.None("Course déjà à jour : aucune modification à valider.$warning")
                 } else {
                     Preview.Card(
-                        title = "Course « ${race.name} » : " + changes.joinToString(", ") { it.first.first.lowercase() },
-                        before = changes.joinToString("\n") { (old, _) -> "${old.first} : ${old.second.ifBlank { "(vide)" }}" },
-                        after = changes.joinToString("\n") { (_, new) -> "${new.first} : ${new.second.ifBlank { "(vide)" }}" },
+                        title = "Course « ${ActionSummary.oneLine(race.name)} » : " + changes.joinToString(", ") { it.first.first.lowercase() },
+                        before = changes.joinToString("\n") { (old, _) -> "${old.first} : ${cardValue(old.second)}" },
+                        after = changes.joinToString("\n") { (_, new) -> "${new.first} : ${cardValue(new.second)}" },
                         detail = warning.trim(),
                     )
                 }

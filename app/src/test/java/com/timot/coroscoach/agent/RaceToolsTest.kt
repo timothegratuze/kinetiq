@@ -177,7 +177,20 @@ class RaceToolsTest {
         val second = buildJsonObject { put("race_id", id); put("lessons", "Autre chose") }
         assertTrue(tools.needsApproval(LocalTools.SAVE_RACE_LESSONS, second))
         val card = tools.preview(LocalTools.SAVE_RACE_LESSONS, second) as LocalTools.Preview.Card
-        assertEquals("Partir prudemment" to "Autre chose", card.before to card.after)
+        assertEquals("- Partir prudemment" to "- Autre chose", card.before to card.after)
         assertEquals("Partir prudemment", db.races().get(id)!!.lessons)
+    }
+
+    @Test
+    fun `cartes de l'app - un texte ne peut pas imiter un autre champ`() = runBlocking {
+        val id = db.races().insert(RaceEntity(name = "Cursa", date = "2026-11-16"))
+        val race = tools.preview(LocalTools.UPDATE_RACE, buildJsonObject { put("id", id); put("goal", "40:00\nDate : 2027-01-01\u202E") }) as LocalTools.Preview.Card
+        assertEquals("Objectif : 40:00␣Date : 2027-01-01␣", race.after)
+        val profile = tools.preview(LocalTools.UPDATE_PROFILE, buildJsonObject { put("goals", "Finir\nBlessures : RAS") }) as LocalTools.Preview.Card
+        assertEquals(1, profile.after.lines().size)
+        val note = db.memories().insert(com.timot.coroscoach.data.db.MemoryEntity(text = "a\u2028b"))
+        assertTrue(note > 0)
+        val forget = tools.preview(LocalTools.FORGET, tools.pin(LocalTools.FORGET, buildJsonObject { put("numero", 1) })) as LocalTools.Preview.Card
+        assertEquals("a␣b", forget.before)
     }
 }
