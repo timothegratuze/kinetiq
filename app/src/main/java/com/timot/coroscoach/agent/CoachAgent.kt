@@ -801,7 +801,7 @@ class CoachAgent(
         return try {
             when {
                 // Profil, charpente, note supprimée, course modifiée : rien n'est écrit ici, une carte à valider est créée (comme une écriture COROS).
-                call.name in LocalTools.NEEDS_APPROVAL && call.name in localTools.names -> proposeLocal(conversationId, call, localTools.pin(call.name, args, turnMemories[conversationId]))
+                localTools.needsApproval(call.name, args) -> proposeLocal(conversationId, call, localTools.pin(call.name, args, turnMemories[conversationId]))
                 call.name in localTools.names -> localTools.execute(call.name, args, turnMemories[conversationId]).also { result ->
                     // Écritures locales (profil, mémoire, courses) : visibles dans la discussion.
                     localTools.audit(call.name, args, result)?.let {

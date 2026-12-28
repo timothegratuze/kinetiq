@@ -167,4 +167,17 @@ class RaceToolsTest {
         val same = tools.preview(LocalTools.UPDATE_RACE, buildJsonObject { put("id", id); put("goal", "40:00") }) as LocalTools.Preview.None
         assertTrue(same.text, tools.alreadyDone(LocalTools.UPDATE_RACE, same.text))
     }
+
+    @Test
+    fun `lecons de course - premieres directes, remplacement par une carte`() = runBlocking {
+        val id = db.races().insert(RaceEntity(name = "Cursa", date = "2026-11-16", distanceKm = 10.0))
+        val first = buildJsonObject { put("race_id", id); put("lessons", "Partir prudemment") }
+        assertEquals(false, tools.needsApproval(LocalTools.SAVE_RACE_LESSONS, first))
+        assertTrue(tools.execute(LocalTools.SAVE_RACE_LESSONS, first).startsWith("Leçons enregistrées"))
+        val second = buildJsonObject { put("race_id", id); put("lessons", "Autre chose") }
+        assertTrue(tools.needsApproval(LocalTools.SAVE_RACE_LESSONS, second))
+        val card = tools.preview(LocalTools.SAVE_RACE_LESSONS, second) as LocalTools.Preview.Card
+        assertEquals("Partir prudemment" to "Autre chose", card.before to card.after)
+        assertEquals("Partir prudemment", db.races().get(id)!!.lessons)
+    }
 }

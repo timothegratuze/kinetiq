@@ -61,4 +61,18 @@ class ActionSummaryTest {
         assertTrue(cut.last(), ActionSummary.incomplete(cut) && "20 bloc(s)" in cut.last())
         assertTrue(ActionSummary.incomplete(ActionSummary.lines("createScheduledWorkout", """{"description":"${"x".repeat(700)}"}""")))
     }
+
+    @Test
+    fun `champs texte, secondes dates et identifiants, champs inconnus - tous affiches`() {
+        val lines = ActionSummary.lines(
+            "createTrainingPlan",
+            """{"date":"20261104","planId":"7","workoutId":"8","endDate":"20271231","loop":true,"coach_proposal":{"titre":"caché"},
+                "workouts":[{"name":"EF","date":"20261105","note":"200 km","steps":[{"kind":"sprint"}]}]}""",
+        )
+        val others = lines.single { it.startsWith("Autres champs : ") }
+        listOf("workoutId 8", "endDate 20271231", "loop true").forEach { assertTrue(others, it in others) }
+        assertFalse(lines.toString(), lines.any { "caché" in it })
+        assertTrue(lines.toString(), "Bloc 1 « EF » : date 20261105, note 200 km · 1 sous-bloc(s)" in lines)
+        assertTrue(lines.toString(), "Bloc 1.1 : kind sprint" in lines)
+    }
 }

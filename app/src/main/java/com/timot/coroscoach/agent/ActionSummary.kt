@@ -32,6 +32,7 @@ object ActionSummary {
         LocalTools.ADAPT_FRAME to "Adapter la charpente du plan",
         LocalTools.FORGET to "Supprimer une note de la mémoire",
         LocalTools.UPDATE_RACE to "Modifier une course",
+        LocalTools.SAVE_RACE_LESSONS to "Remplacer les leçons d'une course",
     )
     private val DATE_KEY = Regex("""(?i)(date|day)$""")
     private val ID_KEYS = listOf("idInPlan", "scheduleId", "planId", "workoutId", "programId", "courseId")
@@ -41,7 +42,8 @@ object ActionSummary {
 
     /** Au-delà, la carte s'arrête et le dit ([incomplete]) : aucune coupe silencieuse. */
     private const val MAX_BLOCK_LINES = 60
-    private const val MAX_DESCRIPTION = 600
+    /** Un texte plus long est coupé, et la carte le dit. */
+    private const val MAX_TEXT = 600
     private const val INCOMPLETE = "⚠ Affichage incomplet"
     private val DAY = DateTimeFormatter.ofPattern("EEEE d MMM yyyy", Locale.FRENCH)
 
@@ -88,12 +90,34 @@ object ActionSummary {
         else -> "code $code"
     }
 
-    /** Tous les champs chiffrés de [element] (« duration 600 », « target.low 240 »), sous-blocs exclus : ils ont leurs lignes. */
-    private fun numbers(element: JsonElement, path: String = ""): List<String> = when (element) {
-        is JsonObject -> element.entries.filterNot { (k, v) -> k in BLOCK_KEYS && v is JsonArray }
-            .flatMap { (k, v) -> numbers(v, if (path.isEmpty()) k else "$path.$k") }
-        is JsonArray -> element.flatMapIndexed { i, v -> numbers(v, "$path[${i + 1}]") }
-        is JsonPrimitive -> if (element.contentOrNull?.toDoubleOrNull() != null) listOf("$path ${element.content}") else emptyList()
+    private data class Leaf(val path: String, val key: String, val value: String) {
+        override fun toString() = "$path ${value.clip()}".trim()
+    }
+
+    private fun String.clip() = if (length > MAX_TEXT) take(MAX_TEXT) + "…" else this
+
+    /** Tous les champs de [element], textes compris (« duration 600 », « target.low 240 »), sous-blocs exclus : ils ont leurs lignes. */
+    private fun leaves(element: JsonElement, path: String = "", key: String = ""): List<Leaf> = when (element) {
+        is JsonObject -> element.entries.filterNot { (k, v) -> k == Prompts.PROPOSAL_FIELD || k in BLOCK_KEYS && v is JsonArray }
+            .flatMap { (k, v) -> leaves(v, if (path.isEmpty()) k else "$path.$k", k) }
+        is JsonArray -> element.flatMapIndexed { i, v -> leaves(v, "$path[${i + 1}]", key) }
+        is JsonPrimitive -> listOfNotNull(element.text()?.let { Leaf(path, key, it) })
+    }
+
+    /** Vrai si [leaf] a déjà sa ligne dans [found] ; une seconde date ou un second identifiant n'en a pas. */
+    private fun shown(leaf: Leaf, found: Map<String, String>): Boolean = when {
+        DATE_KEY.containsMatchIn(leaf.key) -> found["date"] == leaf.value
+        leaf.key in ID_KEYS -> found["id"] == "${leaf.key} ${leaf.value}"
+        leaf.key in NAME_KEYS -> found["name"] == leaf.value
+        leaf.key in DESCRIPTION_KEYS -> found["description"] == leaf.value
+        leaf.key == "sportType" -> found["sport"] == leaf.value
+        else -> false
+    }
+
+    private fun hasLongText(element: JsonElement): Boolean = when (element) {
+        is JsonObject -> element.any { (k, v) -> k != Prompts.PROPOSAL_FIELD && hasLongText(v) }
+        is JsonArray -> element.any(::hasLongText)
+        is JsonPrimitive -> (element.contentOrNull?.length ?: 0) > MAX_TEXT
     }
 
     /** Blocs contenus dans [element], directement ou dans un objet intermédiaire. */
@@ -105,10 +129,11 @@ object ActionSummary {
 
     /** Ligne du bloc [index] (« 2 », « 2.1 »), puis celles de ses sous-blocs. */
     private fun block(index: String, item: JsonElement): List<String> {
-        val name = (item as? JsonObject)?.let { o -> NAME_KEYS.firstNotNullOfOrNull { o[it]?.text() } }
-        val numbers = numbers(item).joinToString(", ") { it.trim() }
+        val nameKey = (item as? JsonObject)?.let { o -> NAME_KEYS.firstOrNull { o[it]?.text() != null } }
+        val name = nameKey?.let { (item as JsonObject)[it]?.text()?.clip() }
+        val fields = leaves(item).filterNot { nameKey != null && it.path == nameKey }.joinToString(", ")
         val nested = children(item)
-        val line = "Bloc $index" + (name?.let { " « $it »" } ?: "") + (numbers.takeIf { it.isNotEmpty() }?.let { " : $it" } ?: "") +
+        val line = "Bloc $index" + (name?.let { " « $it »" } ?: "") + (fields.takeIf { it.isNotEmpty() }?.let { " : $it" } ?: "") +
             (if (nested.isEmpty()) "" else " · ${nested.size} sous-bloc(s)")
         return listOf(line) + nested.flatMapIndexed { i, child -> block("$index.${i + 1}", child) }
     }
@@ -135,15 +160,16 @@ object ActionSummary {
                 found["name"]?.let(PlanRules::swim) == true -> add("Sport : Natation")
                 tool == "scheduleWorkout" && title != null && PlanRules.swim(title) -> add("Sport : Natation (d'après le titre proposé)")
             }
-            val description = found["description"]
-            description?.let { add("Description : ${it.take(MAX_DESCRIPTION)}${if (it.length > MAX_DESCRIPTION) "…" else ""}") }
+            found["description"]?.let { add("Description : ${it.clip()}") }
+            // Tout le reste, sans tri : un champ que l'app ne connaît pas part aussi vers COROS.
+            leaves(root).filterNot { shown(it, found) }.takeIf { it.isNotEmpty() }?.let { add("Autres champs : ${it.joinToString(", ")}") }
             val items = blocks.flatten()
             val details = items.flatMapIndexed { i, item -> block("${i + 1}", item) }
             if (blocks.isNotEmpty()) add("${items.size} bloc(s)")
             addAll(details.take(MAX_BLOCK_LINES))
             val missing = listOfNotNull(
                 "${details.size - MAX_BLOCK_LINES} bloc(s) ou sous-bloc(s)".takeIf { details.size > MAX_BLOCK_LINES },
-                "fin de la description".takeIf { (description?.length ?: 0) > MAX_DESCRIPTION },
+                "fin d'un texte long".takeIf { hasLongText(root) },
             )
             if (missing.isNotEmpty()) add("$INCOMPLETE : ${missing.joinToString(", ")}. Lis les arguments complets avant de valider.")
         }

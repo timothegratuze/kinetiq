@@ -219,7 +219,8 @@ class LocalTools(
         ),
         Msg.functionTool(
             SAVE_RACE_LESSONS,
-            "Enregistre les leçons d'une course (3 maximum, concrètes : gestion d'allure, nutrition, échauffement…). " +
+            "Enregistre les leçons d'une course (3 maximum, concrètes : gestion d'allure, nutrition, échauffement…). Leçons déjà " +
+                "notées : le remplacement passe par une carte à valider. " +
                 "Elles seront rappelées dans les briefings des prochaines courses.",
             buildJsonObject {
                 put("type", "object")
@@ -470,6 +471,18 @@ class LocalTools(
         }
     }
 
+    /** Vrai si cet appel doit attendre le tap : outil de [NEEDS_APPROVAL], sauf premières leçons d'une course (rien n'est perdu). */
+    suspend fun needsApproval(name: String, args: JsonObject): Boolean {
+        if (name !in NEEDS_APPROVAL || name !in names) return false
+        if (name != SAVE_RACE_LESSONS) return true
+        val race = args["race_id"]?.jsonPrimitive?.longOrNull?.let { db.races().get(it) }
+        return !race?.lessons.isNullOrBlank() && lessons(args).isNotEmpty()
+    }
+
+    /** Leçons fournies à save_race_lessons : trois lignes au plus. */
+    private fun lessons(args: JsonObject): String =
+        args["lessons"]?.jsonPrimitive?.contentOrNull.orEmpty().trim().lines().filter { it.isNotBlank() }.take(3).joinToString("\n")
+
     /** Course [race] modifiée par update_race, et avertissement sur les temps illisibles. */
     private suspend fun updatedRace(race: RaceEntity, args: JsonObject): Pair<RaceEntity, String> {
         fun text(key: String, old: String) = args[key]?.jsonPrimitive?.contentOrNull ?: old
@@ -545,6 +558,15 @@ class LocalTools(
                 else -> Preview.None("Note #${args["numero"]?.jsonPrimitive?.intOrNull} introuvable.")
             }
         }
+        SAVE_RACE_LESSONS -> {
+            val race = args["race_id"]?.jsonPrimitive?.longOrNull?.let { db.races().get(it) }
+            val new = lessons(args)
+            when {
+                race == null -> Preview.None("Course introuvable.")
+                race.lessons.orEmpty() == new -> Preview.None("Leçons déjà à jour : rien à valider.")
+                else -> Preview.Card(title = "Leçons de « ${race.name} » : remplacer", before = race.lessons.orEmpty().ifBlank { "(vide)" }, after = new)
+            }
+        }
         UPDATE_RACE -> {
             val race = args["id"]?.jsonPrimitive?.longOrNull?.let { db.races().get(it) }
             if (race == null) {
@@ -606,6 +628,7 @@ class LocalTools(
         ADAPT_FRAME -> result.startsWith("Charpente adaptée")
         FORGET -> result.startsWith("Note ") && "supprimée" in result
         UPDATE_RACE -> result.startsWith("Course #")
+        SAVE_RACE_LESSONS -> result.startsWith("Leçons enregistrées")
         else -> false
     }
 
@@ -614,6 +637,7 @@ class LocalTools(
         UPDATE_PROFILE -> text.startsWith("Profil déjà à jour")
         FORGET -> text == "Note déjà supprimée."
         UPDATE_RACE -> text.startsWith("Course déjà à jour")
+        SAVE_RACE_LESSONS -> text.startsWith("Leçons déjà à jour")
         else -> false
     }
 
@@ -757,12 +781,12 @@ class LocalTools(
         REFRESH_SNAPSHOT -> refreshSnapshot() ?: "COROS indisponible."
         SAVE_RACE_LESSONS -> {
             val race = args["race_id"]?.jsonPrimitive?.longOrNull?.let { db.races().get(it) }
-            val lessons = args["lessons"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val lessons = lessons(args)
             when {
                 race == null -> "Course introuvable."
                 lessons.isEmpty() -> "Erreur : lessons vide."
                 else -> {
-                    db.races().update(race.copy(lessons = lessons.lines().filter { it.isNotBlank() }.take(3).joinToString("\n")))
+                    db.races().update(race.copy(lessons = lessons))
                     "Leçons enregistrées pour « ${race.name} »."
                 }
             }
@@ -987,10 +1011,10 @@ class LocalTools(
         /**
          * Outils locaux qui ne s'exécutent qu'après validation de l'athlète (carte avant / après, comme une écriture
          * COROS) : ils remplacent ou suppriment une donnée durable que rien d'autre ne permet de retrouver. Les ajouts
-         * (note, course, bilan, leçons) et l'ajustement borné d'une semaine s'exécutent directement, tracés dans la
+         * (note, course, bilan, premières leçons : [needsApproval]) et l'ajustement borné d'une semaine s'exécutent directement, tracés dans la
          * discussion ([audit]).
          */
-        val NEEDS_APPROVAL = setOf(UPDATE_PROFILE, BUILD_FRAME, ADAPT_FRAME, FORGET, UPDATE_RACE)
+        val NEEDS_APPROVAL = setOf(UPDATE_PROFILE, BUILD_FRAME, ADAPT_FRAME, FORGET, UPDATE_RACE, SAVE_RACE_LESSONS)
 
         /** Identifiant de la note visée, posé par l'app sur la carte ([pin]). */
         private const val NOTE_ID = "note_id"
