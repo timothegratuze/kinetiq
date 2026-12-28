@@ -800,8 +800,8 @@ class CoachAgent(
             .getOrElse { return if (truncated) cut else "Erreur : arguments JSON invalides (${it.message})." }
         return try {
             when {
-                // Profil et charpente : rien n'est écrit ici, une carte à valider est créée (comme une écriture COROS).
-                call.name in LocalTools.NEEDS_APPROVAL && call.name in localTools.names -> proposeLocal(conversationId, call, args)
+                // Profil, charpente, note supprimée, course modifiée : rien n'est écrit ici, une carte à valider est créée (comme une écriture COROS).
+                localTools.needsApproval(call.name, args) -> proposeLocal(conversationId, call, localTools.pin(call.name, args, turnMemories[conversationId]))
                 call.name in localTools.names -> localTools.execute(call.name, args, turnMemories[conversationId]).also { result ->
                     // Écritures locales (profil, mémoire, courses) : visibles dans la discussion.
                     localTools.audit(call.name, args, result)?.let {
@@ -928,8 +928,8 @@ class CoachAgent(
      */
     suspend fun applyLocal(name: String, args: JsonObject, before: String?, after: String?): Pair<Boolean, String> {
         when (val now = localTools.preview(name, args)) {
-            // Profil déjà dans l'état demandé : rien à écrire, la carte est honorée.
-            is LocalTools.Preview.None -> return (name == LocalTools.UPDATE_PROFILE && now.text.startsWith("Profil déjà à jour")) to now.text
+            // Déjà dans l'état demandé : rien à écrire, la carte est honorée.
+            is LocalTools.Preview.None -> return localTools.alreadyDone(name, now.text) to now.text
             is LocalTools.Preview.Card -> if (now.before != before || now.after != after) {
                 return false to "La situation a changé depuis cette proposition : rien n'a été appliqué. Redemande-la au coach."
             }

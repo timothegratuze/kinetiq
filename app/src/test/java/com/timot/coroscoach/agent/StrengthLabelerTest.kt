@@ -130,4 +130,39 @@ class StrengthLabelerTest {
         val again = StrengthParser.summarize(activity, StrengthParser.sets(free), StrengthParser.labels(db.strength().get("4809")))
         assertEquals(1400.0, StrengthParser.exercises(again).single().tonnageKg, 0.001)
     }
+
+    @Test
+    fun `seance deja declaree - remplacement par une carte, rien d'ecrit avant`() = runBlocking {
+        db.metrics().upsertActivities(listOf(ActivityLogEntity("4809", "2026-10-11", "Strength", "Musculation", 3121, sportType = "402")))
+        val first = args("""{"date":"2026-10-11","exercises":[{"name":"Développé couché","sets":4,"muscles":["pectoraux"]}]}""")
+        assertEquals(false, tools.needsApproval(LocalTools.LABEL_STRENGTH, first))
+        val saved = tools.execute(LocalTools.LABEL_STRENGTH, first)
+        assertTrue(tools.audit(LocalTools.LABEL_STRENGTH, first, saved)!!.startsWith("Muscu : Séance du 2026-10-11 enregistrée"))
+
+        val second = args("""{"date":"2026-10-11","exercises":[{"name":"Tractions","sets":4,"muscles":["dos"]}]}""")
+        assertTrue(tools.needsApproval(LocalTools.LABEL_STRENGTH, second))
+        val pinned = tools.pin(LocalTools.LABEL_STRENGTH, second)
+        assertTrue(pinned.toString(), pinned.toString().contains("4809"))
+        val card = tools.preview(LocalTools.LABEL_STRENGTH, pinned) as LocalTools.Preview.Card
+        assertEquals("Développé couché ×4 · Pectoraux", card.before)
+        assertTrue(card.after, card.after.startsWith("Tractions ×4"))
+        assertEquals(listOf("Développé couché"), StrengthParser.labels(db.strength().get("4809")).map { it.exercise })
+
+        // Déclaration impossible : refusée sans carte. Identique : rien à valider.
+        val tooMany = args("""{"date":"2026-10-11","exercises":[{"name":"Tractions","sets":24}]}""")
+        assertTrue((tools.preview(LocalTools.LABEL_STRENGTH, tooMany) as LocalTools.Preview.None).text.startsWith("Erreur : la montre"))
+        val same = (tools.preview(LocalTools.LABEL_STRENGTH, first) as LocalTools.Preview.None).text
+        assertTrue(tools.alreadyDone(LocalTools.LABEL_STRENGTH, same))
+
+        assertTrue(tools.applied(LocalTools.LABEL_STRENGTH, tools.execute(LocalTools.LABEL_STRENGTH, pinned)))
+        assertEquals(listOf("Tractions"), StrengthParser.labels(db.strength().get("4809")).map { it.exercise })
+    }
+
+    @Test
+    fun `nom d'exercice trompeur - une seule ligne sur la carte`() = runBlocking {
+        db.metrics().upsertActivities(listOf(ActivityLogEntity("4809", "2026-10-11", "Strength", "Musculation", 3121, sportType = "402")))
+        tools.execute(LocalTools.LABEL_STRENGTH, args("""{"date":"2026-10-11","exercises":[{"name":"Squat","sets":4}]}"""))
+        val card = tools.preview(LocalTools.LABEL_STRENGTH, args("""{"date":"2026-10-11","exercises":[{"name":"Tractions\nSquat ×4","sets":4}]}""")) as LocalTools.Preview.Card
+        assertEquals("Tractions␣Squat ×4 ×4", card.after)
+    }
 }

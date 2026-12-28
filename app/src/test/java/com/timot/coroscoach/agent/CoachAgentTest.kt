@@ -777,7 +777,7 @@ class CoachAgentTest {
     }
 
     @Test
-    fun `deux oublis dans la meme reponse visent les numeros affiches, chaque ecriture est tracee`() = runBlocking {
+    fun `deux oublis dans la meme reponse - deux cartes, chacune garde sa note`() = runBlocking {
         listOf("Préfère courir le matin", "Genou gauche sensible", "Vélo le samedi").forEach { db.memories().insert(com.timot.coroscoach.data.db.MemoryEntity(text = it)) }
         val id = db.conversations().insert(ConversationEntity(title = "t"))
         db.messages().insert(MessageEntity(conversationId = id, role = Role.USER, content = "Oublie les notes 1 et 2"))
@@ -789,12 +789,22 @@ class CoachAgentTest {
                 LlmResponse("C'est fait.", emptyList(), null, "stop"),
             ),
         )
-        agent(llm, FakeCoros()).run(id)
-        // Sans numéros figés, le second oubli aurait visé « Vélo le samedi » (devenu n° 2).
+        val agent = agent(llm, FakeCoros())
+        agent.run(id)
+        // Rien n'est supprimé avant le tap.
+        assertEquals(3, db.memories().all().size)
+        val cards = db.actions().pending(id).sortedBy { it.id }
+        assertEquals(listOf("Préfère courir le matin", "Genou gauche sensible"), cards.map { it.before })
+        // La première suppression décale les numéros : la seconde carte vise toujours « Genou gauche sensible ».
+        cards.forEach { card ->
+            val (applied, text) = agent.applyLocal(card.toolName, Json.parseToJsonElement(card.argumentsJson).jsonObject, card.before, card.after)
+            assertTrue(text, applied)
+        }
         assertEquals(listOf("Vélo le samedi"), db.memories().all().map { it.text })
-        val events = db.messages().list(id).filter { it.role == Role.EVENT }.map { it.content.orEmpty() }
-        assertEquals(2, events.count { it.startsWith("Note #") })
-        assertTrue(events.toString(), events.any { it.contains("Genou gauche sensible") })
+        // Note déjà supprimée (écran Profil) : la carte est honorée, rien d'autre n'est touché.
+        val first = cards.first()
+        assertTrue(agent.applyLocal(first.toolName, Json.parseToJsonElement(first.argumentsJson).jsonObject, first.before, first.after).first)
+        assertEquals(1, db.memories().all().size)
     }
 
     @Test

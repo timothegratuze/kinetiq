@@ -27,7 +27,9 @@ class TechLog(private val db: CoachDatabase) {
         private val SECRETS = listOf(
             Regex("""(?i)\bbearer\s+[\w\-.~+/=]+""") to "Bearer ***",
             Regex("""eyJ[\w-]+\.[\w-]+\.[\w-]*""") to "***",
-            Regex("""(?i)\b(access_token|refresh_token|id_token|client_secret|code_verifier|api_key)("?\s*[=:]\s*"?)[\w\-.~+/]{4,}""") to "$1$2***",
+            Regex("""(?i)\b(access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|code[_-]?verifier|api[_-]?key|password)("?\s*[=:]\s*"?)[\w\-.~+/]{4,}""") to "$1$2***",
+            // Paramètres d'URL seulement : « code: 429 » ou « state = … » dans un message d'erreur restent lisibles.
+            Regex("""(?i)([?&](?:code|state|key|token)=)[^&\s"']+""") to "$1***",
             Regex("""\b(sk|tp)-[\w-]{8,}""") to "$1-***",
             Regex("""AIza[\w-]{20,}""") to "***",
         )

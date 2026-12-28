@@ -78,4 +78,16 @@ class SnapshotSectionTest {
         assertEquals(ToolCatalog.Kind.READ, ToolCatalog.classify("queryEvoLab"))
         assertTrue(ToolScope.allows(AgentMode.CHECKIN, "queryEvoLab"))
     }
+
+    @Test
+    fun `outil COROS inconnu - carte a valider sauf lecture seule annoncee`() {
+        listOf("getAndResetPlan", "analyzeAndDelete", "queryNouveau").forEach {
+            assertEquals(it, ToolCatalog.Kind.WRITE, ToolCatalog.classify(it))
+            assertEquals(it, ToolCatalog.Kind.WRITE, ToolCatalog.classify(it, readOnlyHint = false))
+            assertEquals(it, ToolCatalog.Kind.READ, ToolCatalog.classify(it, readOnlyHint = true))
+        }
+        assertEquals(ToolCatalog.Kind.WRITE, ToolCatalog.classify("deletePlan", readOnlyHint = true))
+        // Toutes les lectures de l'instantané restent directes.
+        SnapshotSection.entries.forEach { assertEquals(it.tool, ToolCatalog.Kind.READ, ToolCatalog.classify(it.tool)) }
+    }
 }

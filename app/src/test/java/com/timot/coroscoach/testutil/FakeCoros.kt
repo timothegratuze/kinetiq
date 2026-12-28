@@ -64,11 +64,17 @@ class FakeCoros {
         Reply.Text("""{"access_token":"at-new","refresh_token":"rt-new","expires_in":3600}""")
     }
 
+    /** Métadonnées OAuth : redirigées vers cette adresse au lieu d'être servies (l'adresse, elle, les sert). */
+    @Volatile
+    var metadataRedirect: String? = null
+
     fun count(entry: String) = log.count { it == entry }
 
     suspend fun handle(scope: MockRequestHandleScope, request: HttpRequestData): HttpResponseData = with(scope) {
         val path = request.url.encodedPath
         when {
+            metadataRedirect != null && path.endsWith("/.well-known/oauth-authorization-server") && request.url.toString() != metadataRedirect ->
+                respond("", HttpStatusCode.TemporaryRedirect, headersOf(HttpHeaders.Location, metadataRedirect!!))
             path.endsWith("/.well-known/oauth-authorization-server") -> json(METADATA)
             path.endsWith("/oauth/token") -> {
                 val form = (request.body as FormDataContent).formData

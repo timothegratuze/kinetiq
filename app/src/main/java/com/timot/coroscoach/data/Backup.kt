@@ -170,6 +170,7 @@ class BackupManager(
     suspend fun import(text: String, applySettings: Boolean = true): ImportReport {
         val backup = json.decodeFromString(BackupFile.serializer(), text)
         require(backup.app == BackupFile.APP) { "Ce fichier n'est pas une sauvegarde de Cap ou KINÉTIQ." }
+        require(backup.format >= 1) { "Sauvegarde illisible (format ${backup.format})." }
         require(backup.format <= BackupFile.FORMAT) { "Sauvegarde d'une version plus récente de l'app (format ${backup.format})." }
 
         val report = db.withTransaction { importData(backup) }
@@ -186,7 +187,7 @@ class BackupManager(
                     corosRegion = current.corosRegion,
                     aiConsent = current.aiConsent,
                     autoAi = current.autoAi,
-                )
+                ).bounded(current)
             }
         }
         return report.copy(settings = settingsApplied)

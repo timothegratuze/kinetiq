@@ -35,16 +35,31 @@ object ToolCatalog {
     )
 
     private val WRITE_PREFIXES = listOf("create", "update", "schedule", "delete", "remove", "quit", "set", "save", "add")
-    private val READ_PREFIXES = listOf("query", "get", "analyze", "list", "fetch")
+
+    /**
+     * Lectures connues de l'app, exécutées sans validation. Un nom inconnu ne prouve rien (« getX » peut écrire) : il
+     * faut alors que COROS l'annonce en lecture seule (readOnlyHint), sinon il passe par une carte.
+     */
+    private val READ_TOOLS = setOf(
+        "queryActivityDetail", "queryActivityLapData", "queryActivityMarkers", "queryActivitySummary",
+        "queryAvgHeartRate", "queryCustomActivityLapData", "queryDailyHealthData", "queryEvoLab",
+        "queryFitnessAssessmentOverview", "queryHealthCheckTimeSeries", "queryHeartRateTimeSeries",
+        "queryHrvAssessment", "queryMapMarkers", "queryPersonalRecords", "queryRecoveryStatus",
+        "queryRestingHeartRate", "queryRoutes", "queryScheduledWorkoutDetails", "querySleepData", "querySleepHrv",
+        "querySleepOverview", "querySleepStages", "querySportRecords", "queryStressLevel", "queryStressTimeSeries",
+        "queryTrainingLoadAssessment", "queryTrainingPlanDetails", "queryTrainingPlanLibrary",
+        "queryTrainingSchedule", "queryUserInfo", "queryWorkoutDetails", "queryWorkoutLibrary", "getActivityDetail",
+        "analyzeVideo",
+    )
 
     fun classify(tool: Tool): Kind = classify(tool.name, tool.annotations?.readOnlyHint)
 
     fun classify(name: String, readOnlyHint: Boolean? = null): Kind = when {
         name in WRITE_TOOLS -> Kind.WRITE
         name in HIDDEN_TOOLS -> Kind.HIDDEN
+        name in READ_TOOLS -> Kind.READ
         WRITE_PREFIXES.any { name.startsWith(it) } -> Kind.WRITE
         readOnlyHint == true -> Kind.READ
-        READ_PREFIXES.any { name.startsWith(it) } -> Kind.READ
         // Outil inconnu : prudence, on intercepte comme une écriture.
         else -> Kind.WRITE
     }

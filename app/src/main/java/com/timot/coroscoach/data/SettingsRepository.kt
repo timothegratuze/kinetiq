@@ -116,6 +116,27 @@ data class Settings(
     /** Check-in et débriefs de séance gardés N mois (0 = toujours) : la base et l'export ne grossissent plus sans fin. */
     val retentionMonths: Int = 12,
 ) {
+    /**
+     * Réglages venus d'un fichier : valeurs ramenées à ce que l'app propose. Un choix hors liste (plafond IA, durée de
+     * conservation, qui commande une purge) garde la valeur de [current], celle de ce téléphone.
+     */
+    fun bounded(current: Settings): Settings = copy(
+        checkInHour = checkInHour.coerceIn(HOURS),
+        checkInMinute = checkInMinute.coerceIn(0, 59),
+        weeklyDay = weeklyDay.coerceIn(1, 7),
+        weeklyHour = weeklyHour.coerceIn(HOURS),
+        planningHour = planningHour.coerceIn(HOURS),
+        debriefHour = debriefHour.coerceIn(HOURS),
+        raceBriefHour = raceBriefHour.coerceIn(HOURS),
+        keySlotWeekdayHour = keySlotWeekdayHour.coerceIn(HOURS),
+        keySlotWeekendHour = keySlotWeekendHour.coerceIn(HOURS),
+        autoExportDay = autoExportDay.coerceIn(1, 7),
+        autoExportHour = autoExportHour.coerceIn(HOURS),
+        maxToolIterations = maxToolIterations.coerceIn(1, MAX_TOOL_ITERATIONS),
+        aiDailyCap = aiDailyCap.takeIf { it in AiUsage.CAPS } ?: current.aiDailyCap,
+        retentionMonths = retentionMonths.takeIf { it in RETENTION_CHOICES } ?: current.retentionMonths,
+    )
+
     val corosMcpUrl: String get() = "${corosRegion.baseUrl}/mcp"
 
     /**
@@ -125,6 +146,13 @@ data class Settings(
     val eveningEnabled: Boolean get() = racePrepEnabled || keyWeatherEnabled || missedEnabled || planningEnabled
 
     companion object {
+        private val HOURS = 0..23
+
+        /** Appels d'outils par tour, au plus : chaque aller-retour est facturé. */
+        const val MAX_TOOL_ITERATIONS = 20
+
+        /** Durées de conservation proposées dans les Réglages, en mois ; 0 = toujours. */
+        val RETENTION_CHOICES = listOf(6, 12, 24, 0)
         const val GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
         const val MIMO_BASE_URL = "https://api.xiaomimimo.com/v1"
 

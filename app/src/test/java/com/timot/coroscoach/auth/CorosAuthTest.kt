@@ -188,4 +188,27 @@ class CorosAuthTest {
         assertNull(app.storedTokens())
         assertFalse(auth.hasSession())
     }
+
+    @Test
+    fun `adresses OAuth hors de COROS ou sans https refusees`() {
+        fun meta(token: String) = CorosAuth.ServerMetadata("https://mcpeu.coros.com/oauth2/authorize", token)
+        CorosAuth.checkEndpoints(meta("https://mcpeu.coros.com/oauth2/token"))
+        listOf(
+            "http://mcpeu.coros.com/oauth2/token",
+            "https://evil.example/token",
+            "https://mcpeu.coros.com.evil.example/token",
+            "https://evilcoros.com/token",
+            "https://mcpeu.coros.com@evil.example/token",
+            "pas une url",
+        ).forEach { assertTrue(it, runCatching { CorosAuth.checkEndpoints(meta(it)) }.isFailure) }
+    }
+
+    @Test(timeout = 20_000)
+    fun `redirection des metadonnees jamais suivie`() = runBlocking {
+        app.connectCoros(validForMs = -1)
+        coros.metadataRedirect = "https://mcpus.coros.com/.well-known/oauth-authorization-server"
+        assertTrue(runCatching { auth.accessToken() }.isFailure)
+        assertEquals(0, coros.count("token:refresh_token"))
+        assertEquals("rt-1", app.storedTokens()!!.refreshToken)
+    }
 }
