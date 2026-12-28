@@ -304,7 +304,10 @@ class CorosAuth(
         val response = http.get("$base/.well-known/oauth-authorization-server")
         val body = response.bodyAsText()
         check(response.status.isSuccess()) { "Métadonnées OAuth COROS indisponibles (${response.status.value})" }
-        return json.decodeFromString(ServerMetadata.serializer(), body).also { metadataCache = base to it }
+        val meta = json.decodeFromString(ServerMetadata.serializer(), body)
+        checkEndpoints(meta)
+        metadataCache = base to meta
+        return meta
     }
 
     private suspend fun ensureClient(base: String, meta: ServerMetadata): RegisteredClient {
@@ -365,6 +368,21 @@ class CorosAuth(
 
     companion object {
         private const val LOG_TASK = "Connexion COROS"
+        private const val COROS_DOMAIN = "coros.com"
+
+        /**
+         * Codes et jetons partent vers ces adresses, lues sur le réseau : https et domaine COROS exigés. Pas l'hôte exact
+         * de la région : mcp.coros.com (Global) annonce ceux de mcpeu.coros.com.
+         */
+        internal fun checkEndpoints(meta: ServerMetadata) {
+            listOfNotNull(meta.authorizationEndpoint, meta.tokenEndpoint, meta.registrationEndpoint, meta.revocationEndpoint).forEach { url ->
+                val uri = runCatching { java.net.URI(url) }.getOrNull()
+                val host = uri?.host?.lowercase().orEmpty()
+                check(uri?.scheme.equals("https", ignoreCase = true) && uri?.rawUserInfo == null && (host == COROS_DOMAIN || host.endsWith(".$COROS_DOMAIN"))) {
+                    "Adresse de connexion COROS inattendue (${host.ifEmpty { "illisible" }}) : connexion refusée"
+                }
+            }
+        }
 
         /** Code d'autorisation du retour COROS ; refus, `state` différent (autre requête) ou code absent : erreur. */
         internal fun authorizationCode(params: Map<String, String>, expectedState: String): String {

@@ -24,7 +24,7 @@ import kotlinx.serialization.json.putJsonObject
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
-/** Outils exécutés localement (profil, mémoire, bilans), sans validation. */
+/** Outils exécutés dans l'app (profil, mémoire, courses, bilans) ; ceux de [NEEDS_APPROVAL] attendent le tap de l'athlète. */
 class LocalTools(
     private val db: CoachDatabase,
     private val weather: WeatherTool? = null,
@@ -144,7 +144,8 @@ class LocalTools(
         ),
         Msg.functionTool(
             FORGET,
-            "Supprime une note de mémoire fausse, obsolète, en double ou sans intérêt sur le long terme. Les numéros se resserrent ensuite.",
+            "Propose de supprimer une note de mémoire fausse, obsolète, en double ou sans intérêt sur le long terme : carte à valider, " +
+                "rien n'est supprimé avant le tap de l'athlète. Les numéros se resserrent ensuite.",
             buildJsonObject {
                 put("type", "object")
                 putJsonObject("properties") {
@@ -212,7 +213,8 @@ class LocalTools(
         ),
         Msg.functionTool(
             UPDATE_RACE,
-            "Met à jour une course existante (seuls les champs fournis changent), dont son temps officiel, ou la retire du suivi.",
+            "Propose de modifier une course existante (seuls les champs fournis changent), dont son temps officiel, ou de la retirer " +
+                "du suivi : carte avant / après, rien ne change avant le tap de l'athlète. Regroupe les champs dans un seul appel.",
             raceProperties(requireAll = false),
         ),
         Msg.functionTool(
@@ -440,6 +442,8 @@ class LocalTools(
         LABEL_SESSION -> if (result.startsWith("Séance du") || result.startsWith("Étiquette retirée")) result.substringBefore("».") + "»" else null
         ADJUST_WEEK -> if (result.startsWith("Cibles ajustées")) result.substringBefore(". Les séances").trimEnd('.') + "." else null
         BUILD_FRAME -> if (result.startsWith("Charpente enregistrée")) result.lineSequence().first().replace(" (onglet Plan)", "") else null
+        SAVE_WEEKLY -> if (result.startsWith("Bilan enregistré")) "Bilan enregistré : semaine du ${args["week_start"]?.jsonPrimitive?.contentOrNull.orEmpty().take(10)}." else null
+        SAVE_RACE_LESSONS -> result.takeIf { it.startsWith("Leçons enregistrées") }
         else -> null
     }
 
@@ -452,7 +456,63 @@ class LocalTools(
         data class Card(val title: String, val before: String, val after: String, val detail: String = "") : Preview
     }
 
-    /** Ce que [execute] ferait pour [name], sans l'écrire : avant / après pour la carte à valider. */
+    /**
+     * Arguments à garder sur la carte : le numéro affiché d'une note (#n) change après une suppression, la carte désigne
+     * donc la note par son identifiant. [frozenMemories] : mémoire telle qu'affichée au début du tour.
+     */
+    suspend fun pin(name: String, args: JsonObject, frozenMemories: List<MemoryEntity>? = null): JsonObject {
+        if (name != FORGET) return args
+        val number = (args["numero"] ?: args["id"])?.jsonPrimitive?.intOrNull
+        val target = number?.let { MemoryBook.byNumber(frozenMemories ?: db.memories().all(), it) }
+        return buildJsonObject {
+            put("numero", number)
+            target?.let { put(NOTE_ID, it.id) }
+        }
+    }
+
+    /** Course [race] modifiée par update_race, et avertissement sur les temps illisibles. */
+    private suspend fun updatedRace(race: RaceEntity, args: JsonObject): Pair<RaceEntity, String> {
+        fun text(key: String, old: String) = args[key]?.jsonPrimitive?.contentOrNull ?: old
+        val date = text("date", race.date).takeIf { runCatchingCancellable { LocalDate.parse(it) }.isSuccess } ?: race.date
+        return withResult(
+            race.copy(
+                name = text("name", race.name),
+                date = date,
+                distanceKm = args["distance_km"]?.jsonPrimitive?.doubleOrNull ?: race.distanceKm,
+                goal = text("goal", race.goal),
+                priority = text("priority", race.priority).uppercase().takeIf { it in setOf("A", "B", "C") } ?: race.priority,
+                notes = text("notes", race.notes),
+                dismissed = args["ignored"]?.jsonPrimitive?.booleanOrNull ?: race.dismissed,
+            ),
+            args,
+        )
+    }
+
+    /** Champs d'une course modifiables par update_race, en clair pour la carte. */
+    private fun raceFields(r: RaceEntity): List<Pair<String, String>> {
+        fun time(seconds: Int?) = seconds?.let(RaceResults::format).orEmpty()
+        return listOf(
+            "Nom" to r.name,
+            "Date" to r.date,
+            "Distance" to r.distanceKm?.let { "$it km" }.orEmpty(),
+            "Objectif" to r.goal,
+            "Priorité" to r.priority,
+            "Notes" to r.notes,
+            "Suivi" to if (r.dismissed) "retirée du suivi" else "suivie",
+            "Sport" to r.sport,
+            "Format de triathlon" to r.triFormat.orEmpty(),
+            "Dénivelé positif" to r.elevationGainM?.let { "$it m" }.orEmpty(),
+            "Temps officiel" to time(r.officialSeconds),
+            "Temps montre" to time(r.resultSeconds),
+            "Natation" to time(r.swimSeconds),
+            "Transition T1" to time(r.t1Seconds),
+            "Vélo" to time(r.bikeSeconds),
+            "Transition T2" to time(r.t2Seconds),
+            "Course à pied" to time(r.runSeconds),
+        )
+    }
+
+    /** Ce que [execute] ferait pour [name], sans l'écrire : avant / après pour la carte à valider. Arguments passés par [pin]. */
     suspend fun preview(name: String, args: JsonObject): Preview = when (name) {
         UPDATE_PROFILE -> {
             val current = db.profile().get() ?: AthleteProfileEntity()
@@ -474,6 +534,34 @@ class LocalTools(
                     before = changes.joinToString("\n") { "${it.first} : ${it.second.ifBlank { "(vide)" }}" },
                     after = changes.joinToString("\n") { "${it.first} : ${it.third.ifBlank { "(vide)" }}" },
                 )
+            }
+        }
+        FORGET -> {
+            val id = args[NOTE_ID]?.jsonPrimitive?.longOrNull
+            val target = id?.let { db.memories().all().firstOrNull { m -> m.id == it } }
+            when {
+                target != null -> Preview.Card(title = "Mémoire : supprimer « ${target.text.take(60)}${if (target.text.length > 60) "…" else ""} »", before = target.text, after = "(note supprimée)")
+                id != null -> Preview.None("Note déjà supprimée.")
+                else -> Preview.None("Note #${args["numero"]?.jsonPrimitive?.intOrNull} introuvable.")
+            }
+        }
+        UPDATE_RACE -> {
+            val race = args["id"]?.jsonPrimitive?.longOrNull?.let { db.races().get(it) }
+            if (race == null) {
+                Preview.None("Course introuvable.")
+            } else {
+                val (updated, warning) = updatedRace(race, args)
+                val changes = raceFields(race).zip(raceFields(updated)).filter { (old, new) -> old != new }
+                if (changes.isEmpty()) {
+                    Preview.None("Course déjà à jour : aucune modification à valider.$warning")
+                } else {
+                    Preview.Card(
+                        title = "Course « ${race.name} » : " + changes.joinToString(", ") { it.first.first.lowercase() },
+                        before = changes.joinToString("\n") { (old, _) -> "${old.first} : ${old.second.ifBlank { "(vide)" }}" },
+                        after = changes.joinToString("\n") { (_, new) -> "${new.first} : ${new.second.ifBlank { "(vide)" }}" },
+                        detail = warning.trim(),
+                    )
+                }
             }
         }
         BUILD_FRAME -> {
@@ -516,6 +604,16 @@ class LocalTools(
         UPDATE_PROFILE -> result.startsWith("Profil mis à jour")
         BUILD_FRAME -> result.startsWith("Charpente enregistrée")
         ADAPT_FRAME -> result.startsWith("Charpente adaptée")
+        FORGET -> result.startsWith("Note ") && "supprimée" in result
+        UPDATE_RACE -> result.startsWith("Course #")
+        else -> false
+    }
+
+    /** Vrai si [text], renvoyé par [preview] au moment du tap, dit que l'état demandé est déjà là : rien à écrire. */
+    fun alreadyDone(name: String, text: String): Boolean = when (name) {
+        UPDATE_PROFILE -> text.startsWith("Profil déjà à jour")
+        FORGET -> text == "Note déjà supprimée."
+        UPDATE_RACE -> text.startsWith("Course déjà à jour")
         else -> false
     }
 
@@ -614,8 +712,8 @@ class LocalTools(
             when {
                 note.isEmpty() -> "Erreur : note vide."
                 note.length > MEMORY_NOTE_MAX -> "Erreur : note trop longue (${note.length} caractères, $MEMORY_NOTE_MAX au plus) : résume le fait durable en une phrase."
-                duplicate != null -> "Déjà en mémoire (#${duplicate.first}) : ${duplicate.second.text}. Rien n'est ajouté ; pour la préciser, forget_memory puis remember."
-                all.size >= MemoryBook.MAX -> "Mémoire pleine (${MemoryBook.MAX} notes) : supprime d'abord une note obsolète ou fusionne-en deux (forget_memory), puis réessaie."
+                duplicate != null -> "Déjà en mémoire (#${duplicate.first}) : ${duplicate.second.text}. Rien n'est ajouté ; pour la préciser, forget_memory, puis remember une fois la suppression validée."
+                all.size >= MemoryBook.MAX -> "Mémoire pleine (${MemoryBook.MAX} notes) : supprime d'abord une note obsolète ou fusionne-en deux (forget_memory), puis réessaie une fois la suppression validée."
                 else -> {
                     db.memories().insert(MemoryEntity(text = note))
                     "Mémorisé (#${all.size + 1})."
@@ -625,8 +723,10 @@ class LocalTools(
         FORGET -> {
             // Numéro affiché (#n) ; « id » accepté pour les anciens échanges.
             val number = (args["numero"] ?: args["id"])?.jsonPrimitive?.intOrNull
-            // Numéros du début du tour : deux suppressions dans la même réponse visent bien les notes affichées.
-            val target = number?.let { MemoryBook.byNumber(frozenMemories ?: db.memories().all(), it) }
+            // Carte validée : la note désignée par son identifiant ([pin]), son numéro a pu changer depuis.
+            val noteId = args[NOTE_ID]?.jsonPrimitive?.longOrNull
+            val target = if (noteId != null) db.memories().all().firstOrNull { it.id == noteId }
+            else number?.let { MemoryBook.byNumber(frozenMemories ?: db.memories().all(), it) }
             when {
                 target == null -> "Note #$number introuvable."
                 db.memories().delete(target.id) > 0 -> "Note #$number supprimée : ${target.text}. Les autres numéros restent valables jusqu'à la fin de ta réponse."
@@ -765,20 +865,7 @@ class LocalTools(
             if (race == null) {
                 "Course introuvable."
             } else {
-                fun text(key: String, old: String) = args[key]?.jsonPrimitive?.contentOrNull ?: old
-                val date = text("date", race.date).takeIf { runCatchingCancellable { LocalDate.parse(it) }.isSuccess } ?: race.date
-                val (updated, warning) = withResult(
-                    race.copy(
-                        name = text("name", race.name),
-                        date = date,
-                        distanceKm = args["distance_km"]?.jsonPrimitive?.doubleOrNull ?: race.distanceKm,
-                        goal = text("goal", race.goal),
-                        priority = text("priority", race.priority).uppercase().takeIf { it in setOf("A", "B", "C") } ?: race.priority,
-                        notes = text("notes", race.notes),
-                        dismissed = args["ignored"]?.jsonPrimitive?.booleanOrNull ?: race.dismissed,
-                    ),
-                    args,
-                )
+                val (updated, warning) = updatedRace(race, args)
                 db.races().update(updated)
                 "Course #${race.id} mise à jour" + (RaceResults.summary(updated)?.takeIf { updated != race }?.let { " : $it" } ?: "") + "." + warning
             }
@@ -899,9 +986,14 @@ class LocalTools(
 
         /**
          * Outils locaux qui ne s'exécutent qu'après validation de l'athlète (carte avant / après, comme une écriture
-         * COROS) : ils remplacent une donnée durable que rien d'autre ne permet de retrouver.
+         * COROS) : ils remplacent ou suppriment une donnée durable que rien d'autre ne permet de retrouver. Les ajouts
+         * (note, course, bilan, leçons) et l'ajustement borné d'une semaine s'exécutent directement, tracés dans la
+         * discussion ([audit]).
          */
-        val NEEDS_APPROVAL = setOf(UPDATE_PROFILE, BUILD_FRAME, ADAPT_FRAME)
+        val NEEDS_APPROVAL = setOf(UPDATE_PROFILE, BUILD_FRAME, ADAPT_FRAME, FORGET, UPDATE_RACE)
+
+        /** Identifiant de la note visée, posé par l'app sur la carte ([pin]). */
+        private const val NOTE_ID = "note_id"
         const val ADJUST_WEEK = "adjust_week_targets"
         const val ADAPT_FRAME = "adapt_frame"
 

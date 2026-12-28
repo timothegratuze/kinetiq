@@ -156,4 +156,15 @@ class RaceToolsTest {
             assertFalse(it.name, ToolScope.allowsLocal(it, LocalTools.FIND_RACES))
         }
     }
+
+    @Test
+    fun `course modifiee - carte avant apres des seuls champs changes, rien d'ecrit`() = runBlocking {
+        val id = db.races().insert(RaceEntity(name = "Cursa", date = "2026-11-16", distanceKm = 10.0, goal = "40:00"))
+        val card = tools.preview(LocalTools.UPDATE_RACE, buildJsonObject { put("id", id); put("date", "2027-03-01"); put("goal", "40:00"); put("ignored", true) }) as LocalTools.Preview.Card
+        assertEquals("Date : 2026-11-16\nSuivi : suivie", card.before)
+        assertEquals("Date : 2027-03-01\nSuivi : retirée du suivi", card.after)
+        assertEquals("2026-11-16", db.races().get(id)!!.date)
+        val same = tools.preview(LocalTools.UPDATE_RACE, buildJsonObject { put("id", id); put("goal", "40:00") }) as LocalTools.Preview.None
+        assertTrue(same.text, tools.alreadyDone(LocalTools.UPDATE_RACE, same.text))
+    }
 }

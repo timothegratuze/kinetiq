@@ -440,8 +440,8 @@ private fun ActionCard(
     val real = remember(action.id) { ActionSummary.lines(action.toolName, action.argumentsJson, action.title) }
     // Écriture dans l'app (profil, charpente) plutôt que dans COROS : mêmes boutons, libellés propres.
     val local = action.toolName in LocalTools.NEEDS_APPROVAL
-    // Outil sans lecture en clair : le détail s'ouvre d'office, pour ne pas décider à l'aveugle.
-    var showDetails by rememberSaveable(action.id) { mutableStateOf(real.isEmpty()) }
+    // Outil sans lecture en clair ou affichage incomplet : le détail s'ouvre d'office, pour ne pas décider à l'aveugle.
+    var showDetails by rememberSaveable(action.id) { mutableStateOf(real.isEmpty() || ActionSummary.incomplete(real)) }
     val (statusLabel, statusColor) = when (action.status) {
         ActionStatus.PENDING -> "À valider" to MaterialTheme.colorScheme.tertiary
         ActionStatus.EXECUTING -> (if (local) "Application…" else "Envoi à COROS…") to MaterialTheme.colorScheme.secondary
@@ -586,7 +586,13 @@ internal fun BatchCard(
                         Text(action.title, style = MaterialTheme.typography.titleSmall)
                         val line = remember(action.id) {
                             val real = ActionSummary.lines(action.toolName, action.argumentsJson, action.title)
-                            listOfNotNull(real.firstOrNull(), real.firstOrNull { it.startsWith("Date : ") }?.removePrefix("Date : ")).joinToString(" · ").ifEmpty { null }
+                            // Le titre est rédigé par le coach : le nom réellement envoyé est montré à côté.
+                            listOfNotNull(
+                                real.firstOrNull(),
+                                real.firstOrNull { it.startsWith("Date : ") }?.removePrefix("Date : "),
+                                real.firstOrNull { it.startsWith("Nom : ") }?.removePrefix("Nom : ")?.let { "« $it »" },
+                                "affichage incomplet, ouvre le détail".takeIf { ActionSummary.incomplete(real) },
+                            ).joinToString(" · ").ifEmpty { null }
                         }
                         val status = when (action.status) {
                             ActionStatus.PENDING -> null

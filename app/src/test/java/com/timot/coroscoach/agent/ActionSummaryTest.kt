@@ -41,4 +41,24 @@ class ActionSummaryTest {
     fun `arguments illisibles, aucune ligne`() {
         assertEquals(emptyList<String>(), ActionSummary.lines("createScheduledWorkout", "pas du json"))
     }
+
+    @Test
+    fun `rien de masque - bloc 9, septieme champ, sous-bloc et objet imbrique affiches`() {
+        val blocks = (1..9).joinToString(",") { i ->
+            if (i == 9) """{"a":1,"b":2,"c":3,"d":4,"e":5,"f":6,"distance":200000,"target":{"low":240},"steps":[{"duration":7200}]}""" else """{"duration":60}"""
+        }
+        val lines = ActionSummary.lines("createScheduledWorkout", """{"course":{"courseName":"Footing","sections":[$blocks]}}""")
+        assertTrue(lines.toString(), "9 bloc(s)" in lines)
+        assertTrue(lines.toString(), lines.any { it.startsWith("Bloc 9 :") && "distance 200000" in it && "target.low 240" in it })
+        assertTrue(lines.toString(), "Bloc 9.1 : duration 7200" in lines)
+        assertFalse(ActionSummary.incomplete(lines))
+    }
+
+    @Test
+    fun `affichage coupe - toujours annonce`() {
+        val many = (1..80).joinToString(",") { """{"duration":$it}""" }
+        val cut = ActionSummary.lines("createScheduledWorkout", """{"course":{"sections":[$many]}}""")
+        assertTrue(cut.last(), ActionSummary.incomplete(cut) && "20 bloc(s)" in cut.last())
+        assertTrue(ActionSummary.incomplete(ActionSummary.lines("createScheduledWorkout", """{"description":"${"x".repeat(700)}"}""")))
+    }
 }

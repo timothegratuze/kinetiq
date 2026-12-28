@@ -159,4 +159,18 @@ class BackupTest {
             assertTrue(e.message!!.contains("trop volumineux"))
         }
     }
+
+    @Test
+    fun `reglages importes bornes, format invalide refuse`() = runBlocking {
+        val phone = Settings(aiDailyCap = 500_000L, retentionMonths = 24)
+        val s = Settings(checkInHour = 99, weeklyDay = 0, maxToolIterations = 10_000, aiDailyCap = Long.MAX_VALUE, retentionMonths = 1).bounded(phone)
+        assertEquals(listOf(23, 1, Settings.MAX_TOOL_ITERATIONS), listOf(s.checkInHour, s.weeklyDay, s.maxToolIterations))
+        assertEquals(500_000L, s.aiDailyCap)
+        assertEquals(24, s.retentionMonths)
+        // Réglages normaux : inchangés.
+        assertEquals(Settings(), Settings().bounded(phone))
+        val db = memoryDb()
+        listOf(0, -1).forEach { assertTrue(runCatching { BackupManager(db, settings).import("""{"app":"${BackupFile.APP}","format":$it,"exportedAt":"x"}""") }.exceptionOrNull()?.message.orEmpty().contains("illisible")) }
+        db.close()
+    }
 }

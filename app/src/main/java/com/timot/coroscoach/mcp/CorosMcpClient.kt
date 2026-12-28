@@ -54,6 +54,8 @@ class CorosMcpClient(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val http = HttpClient(engine ?: transportEngine()) {
+        // Une redirection emmènerait clé ou jeton vers un autre hôte : jamais suivie, elle remonte en erreur.
+        followRedirects = false
         install(SSE)
         install(HttpTimeout) {
             requestTimeoutMillis = 120_000

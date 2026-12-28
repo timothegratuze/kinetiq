@@ -110,6 +110,8 @@ class AppContainer(
 
     private val http = HttpClient(engine ?: OkHttp.create()) {
         expectSuccess = false
+        // Une redirection emmènerait clé ou jeton vers un autre hôte : jamais suivie, elle remonte en erreur.
+        followRedirects = false
         install(HttpTimeout) {
             requestTimeoutMillis = 180_000
             connectTimeoutMillis = 20_000

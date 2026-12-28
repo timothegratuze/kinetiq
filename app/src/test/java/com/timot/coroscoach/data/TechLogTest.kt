@@ -51,4 +51,11 @@ class TechLogTest {
         assertTrue(stored.contains("client_id=cap") && stored.contains("expires_in"))
         db.close()
     }
+
+    @Test
+    fun `cles en camelCase, en-tete api-key et parametres d'URL masques, codes d'erreur lisibles`() {
+        val text = TechLog.redact("""api-key: abcd1234 {"refreshToken":"rt-secret"} password=motdepasse https://x/cb?code=c0de&state=et4t&key=k3y""")
+        listOf("abcd1234", "rt-secret", "motdepasse", "c0de", "et4t", "k3y").forEach { org.junit.Assert.assertFalse(text, it in text) }
+        org.junit.Assert.assertEquals("HTTP code: 429, state = open", TechLog.redact("HTTP code: 429, state = open"))
+    }
 }
