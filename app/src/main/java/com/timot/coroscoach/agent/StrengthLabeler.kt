@@ -120,29 +120,49 @@ class StrengthLabeler(
         return laps(activity)?.let(StrengthParser::sets)
     }
 
+    /** Déclaration déjà enregistrée pour une séance, face à celle qui la remplacerait. */
+    data class Replacement(val labelId: String, val before: String, val after: String)
+
+    /** Ce que [label] remplacerait ; null si la séance n'a encore aucun exercice déclaré (ou reste à préciser). */
+    suspend fun replacement(date: LocalDate, labelId: String?, labels: List<StrengthLabel>): Replacement? {
+        val activity = pick(date, labelId).first ?: return null
+        val existing = StrengthParser.labels(db.strength().get(activity.labelId))
+        if (existing.isEmpty()) return null
+        return Replacement(activity.labelId, card(existing), card(merged(existing, trimmed(labels), keepRpe = true)))
+    }
+
+    private fun card(labels: List<StrengthLabel>) = labels.joinToString("\n") { l ->
+        declared(listOf(l)) + l.muscles.takeIf { it.isNotEmpty() }?.joinToString(" + ", " · ") { it.label }.orEmpty()
+    }
+
+    private fun trimmed(labels: List<StrengthLabel>) = labels.map { it.copy(exercise = it.exercise.trim()) }.filter { it.exercise.isNotEmpty() && it.sets > 0 }
+
+    /** RPE et groupes musculaires déjà saisis : gardés quand une nouvelle déclaration ne les redonne pas pour le même exercice. */
+    private fun merged(existing: List<StrengthLabel>, labels: List<StrengthLabel>, keepRpe: Boolean): List<StrengthLabel> {
+        val rpe = existing.filter { it.rpe != null }.associate { plainText(it.exercise) to it.rpe }
+        val muscles = existing.filter { it.muscles.isNotEmpty() }.associate { plainText(it.exercise) to it.muscles }
+        return labels.map {
+            it.copy(
+                rpe = if (keepRpe && it.rpe == null) rpe[plainText(it.exercise)] else it.rpe,
+                muscles = it.muscles.ifEmpty { muscles[plainText(it.exercise)].orEmpty() },
+            )
+        }
+    }
+
     /**
      * Enregistre les exercices déclarés et renvoie la répartition obtenue (tonnage par exercice et par muscle).
      * [keepRpe] : un exercice redéclaré sans RPE garde celui déjà saisi (déclaration du coach) ; faux pour l'écran de
-     * séance, où l'athlète voit et corrige tout.
+     * séance, où l'athlète voit et corrige tout. [dryRun] : mêmes contrôles et même texte, rien n'est écrit.
      */
-    suspend fun label(date: LocalDate, labelId: String?, labels: List<StrengthLabel>, keepRpe: Boolean = true): String {
-        val trimmed = labels.map { it.copy(exercise = it.exercise.trim()) }.filter { it.exercise.isNotEmpty() && it.sets > 0 }
+    suspend fun label(date: LocalDate, labelId: String?, labels: List<StrengthLabel>, keepRpe: Boolean = true, dryRun: Boolean = false): String {
+        val trimmed = trimmed(labels)
         if (trimmed.isEmpty()) return "Erreur : au moins un exercice avec son nombre de séries."
         trimmed.firstOrNull { (it.reps != null && it.reps !in 1..100) || (it.weightKg != null && it.weightKg !in 0.0..500.0) }?.let {
             return "Erreur : ${it.exercise} : répétitions entre 1 et 100, charge entre 0 (poids du corps) et 500 kg."
         }
         val (activity, error) = pick(date, labelId)
         if (activity == null) return error.orEmpty()
-        // RPE et groupes musculaires déjà saisis : gardés quand une nouvelle déclaration ne les redonne pas pour le même exercice.
-        val existingLabels = StrengthParser.labels(db.strength().get(activity.labelId))
-        val rpe = existingLabels.filter { it.rpe != null }.associate { plainText(it.exercise) to it.rpe }
-        val muscles = existingLabels.filter { it.muscles.isNotEmpty() }.associate { plainText(it.exercise) to it.muscles }
-        val cleaned = trimmed.map {
-            it.copy(
-                rpe = if (keepRpe && it.rpe == null) rpe[plainText(it.exercise)] else it.rpe,
-                muscles = it.muscles.ifEmpty { muscles[plainText(it.exercise)].orEmpty() },
-            )
-        }
+        val cleaned = merged(StrengthParser.labels(db.strength().get(activity.labelId)), trimmed, keepRpe)
         val text = laps(activity)
         // Séance encore en cours sur la montre : ses séries sont partielles, et une séance enregistrée n'est plus relue.
         // Seuls des exercices entièrement déclarés (séance en salle, écran de saisie) se passent d'elles.
@@ -164,9 +184,11 @@ class StrengthLabeler(
                 sets.mapIndexed { i, s -> setLine(i, s, named = programmed) }.joinToString("\n")
         }
         val session = StrengthParser.summarize(activity, sets, cleaned)
-        db.strength().upsert(listOf(session))
-        db.debriefs().get(activity.labelId)?.takeIf { it.status == DebriefStatus.AWAITING }?.let {
-            db.debriefs().upsert(it.copy(status = DebriefStatus.LOCAL))
+        if (!dryRun) {
+            db.strength().upsert(listOf(session))
+            db.debriefs().get(activity.labelId)?.takeIf { it.status == DebriefStatus.AWAITING }?.let {
+                db.debriefs().upsert(it.copy(status = DebriefStatus.LOCAL))
+            }
         }
         val exercises = StrengthParser.exercises(session).associateBy { it.name }
         var first = 0

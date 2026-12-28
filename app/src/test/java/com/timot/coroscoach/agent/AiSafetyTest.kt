@@ -82,7 +82,7 @@ class AiSafetyTest {
 
     @Test
     fun `ecritures qui remplacent ou suppriment - carte a valider`() {
-        assertEquals(setOf(LocalTools.UPDATE_PROFILE, LocalTools.BUILD_FRAME, LocalTools.ADAPT_FRAME, LocalTools.FORGET, LocalTools.UPDATE_RACE, LocalTools.SAVE_RACE_LESSONS), LocalTools.NEEDS_APPROVAL)
+        assertEquals(setOf(LocalTools.UPDATE_PROFILE, LocalTools.BUILD_FRAME, LocalTools.ADAPT_FRAME, LocalTools.FORGET, LocalTools.UPDATE_RACE, LocalTools.SAVE_RACE_LESSONS, LocalTools.LABEL_STRENGTH), LocalTools.NEEDS_APPROVAL)
     }
 
     @Test

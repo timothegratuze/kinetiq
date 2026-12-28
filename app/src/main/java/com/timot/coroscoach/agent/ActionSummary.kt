@@ -32,6 +32,7 @@ object ActionSummary {
         LocalTools.ADAPT_FRAME to "Adapter la charpente du plan",
         LocalTools.FORGET to "Supprimer une note de la mémoire",
         LocalTools.UPDATE_RACE to "Modifier une course",
+        LocalTools.LABEL_STRENGTH to "Remplacer les exercices d'une séance de muscu",
         LocalTools.SAVE_RACE_LESSONS to "Remplacer les leçons d'une course",
     )
     private val DATE_KEY = Regex("""(?i)(date|day)$""")
@@ -44,6 +45,7 @@ object ActionSummary {
     private const val MAX_BLOCK_LINES = 60
     /** Un texte plus long est coupé, et la carte le dit. */
     private const val MAX_TEXT = 600
+    private const val EMPTY = "(vide)"
     private const val INCOMPLETE = "⚠ Affichage incomplet"
     private val DAY = DateTimeFormatter.ofPattern("EEEE d MMM yyyy", Locale.FRENCH)
 
@@ -58,7 +60,6 @@ object ActionSummary {
     private fun collect(element: JsonElement, out: MutableMap<String, String>, blocks: MutableList<JsonArray>, inBlock: Boolean = false) {
         when (element) {
             is JsonObject -> element.forEach { (key, value) ->
-                if (key == com.timot.coroscoach.agent.Prompts.PROPOSAL_FIELD) return@forEach
                 val isBlocks = key in BLOCK_KEYS && value is JsonArray
                 if (isBlocks && !inBlock) blocks += value as JsonArray
                 value.text()?.let { v ->
@@ -90,22 +91,37 @@ object ActionSummary {
         else -> "code $code"
     }
 
-    private data class Leaf(val path: String, val key: String, val value: String) {
-        override fun toString() = "$path ${value.clip()}".trim()
+    /** [value] : valeur brute, null si vide ; [display] : ce que la carte affiche. */
+    private data class Leaf(val path: String, val key: String, val value: String?, val display: String) {
+        override fun toString() = "${path.clip()} $display".trim()
     }
 
-    private fun String.clip() = if (length > MAX_TEXT) take(MAX_TEXT) + "…" else this
+    /** Caractères de contrôle, sauts de ligne et marques invisibles ou bidirectionnelles (sauf la liaison des emojis). */
+    private val DECEPTIVE = Regex("""(?!\u200D)[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]""")
+
+    /** Texte venu des arguments : coupé s'il est long, et incapable d'imiter une autre ligne de la carte. */
+    private fun String.clip() = (if (length > MAX_TEXT) take(MAX_TEXT) + "…" else this).replace(DECEPTIVE, "␣")
+
+    /** Texte entre guillemets échappés : une virgule ou un faux champ reste visiblement dans la valeur. */
+    private fun display(p: JsonPrimitive): String {
+        val text = p.content.clip()
+        return if (!p.isString || p.content.toDoubleOrNull() != null) text else "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    }
 
     /** Tous les champs de [element], textes compris (« duration 600 », « target.low 240 »), sous-blocs exclus : ils ont leurs lignes. */
     private fun leaves(element: JsonElement, path: String = "", key: String = ""): List<Leaf> = when (element) {
-        is JsonObject -> element.entries.filterNot { (k, v) -> k == Prompts.PROPOSAL_FIELD || k in BLOCK_KEYS && v is JsonArray }
-            .flatMap { (k, v) -> leaves(v, if (path.isEmpty()) k else "$path.$k", k) }
-        is JsonArray -> element.flatMapIndexed { i, v -> leaves(v, "$path[${i + 1}]", key) }
-        is JsonPrimitive -> listOfNotNull(element.text()?.let { Leaf(path, key, it) })
+        // Une valeur vide efface peut-être quelque chose dans COROS : elle se voit aussi.
+        is JsonObject -> if (element.isEmpty()) listOf(Leaf(path, key, null, EMPTY)) else {
+            element.entries.filterNot { (k, v) -> k in BLOCK_KEYS && v is JsonArray && v.isNotEmpty() }
+                .flatMap { (k, v) -> leaves(v, if (path.isEmpty()) k else "$path.$k", k) }
+        }
+        is JsonArray -> if (element.isEmpty()) listOf(Leaf(path, key, null, EMPTY)) else element.flatMapIndexed { i, v -> leaves(v, "$path[${i + 1}]", key) }
+        is JsonPrimitive -> listOf(element.text()?.let { Leaf(path, key, it, display(element)) } ?: Leaf(path, key, null, EMPTY))
     }
 
     /** Vrai si [leaf] a déjà sa ligne dans [found] ; une seconde date ou un second identifiant n'en a pas. */
     private fun shown(leaf: Leaf, found: Map<String, String>): Boolean = when {
+        leaf.value == null -> false
         DATE_KEY.containsMatchIn(leaf.key) -> found["date"] == leaf.value
         leaf.key in ID_KEYS -> found["id"] == "${leaf.key} ${leaf.value}"
         leaf.key in NAME_KEYS -> found["name"] == leaf.value
@@ -115,7 +131,7 @@ object ActionSummary {
     }
 
     private fun hasLongText(element: JsonElement): Boolean = when (element) {
-        is JsonObject -> element.any { (k, v) -> k != Prompts.PROPOSAL_FIELD && hasLongText(v) }
+        is JsonObject -> element.any { (k, v) -> k.length > MAX_TEXT || hasLongText(v) }
         is JsonArray -> element.any(::hasLongText)
         is JsonPrimitive -> (element.contentOrNull?.length ?: 0) > MAX_TEXT
     }
@@ -146,17 +162,19 @@ object ActionSummary {
     fun lines(tool: String, argumentsJson: String, title: String? = null): List<String> {
         // Écriture dans l'app : l'avant / après est calculé par l'app et porté par la carte, rien à relire ici.
         LOCAL_LABELS[tool]?.let { return listOf(it) }
-        val root = runCatching { Json.parseToJsonElement(argumentsJson) }.getOrNull() ?: return emptyList()
+        val parsed = runCatching { Json.parseToJsonElement(argumentsJson) }.getOrNull() ?: return emptyList()
+        // Le résumé du coach n'est retiré qu'à la racine, comme avant l'envoi : un champ du même nom plus bas part vers COROS.
+        val root = if (parsed is JsonObject) JsonObject(parsed - Prompts.PROPOSAL_FIELD) else parsed
         val found = linkedMapOf<String, String>()
         val blocks = mutableListOf<JsonArray>()
         collect(root, found, blocks)
         return buildList {
             add(toolLabel(tool))
-            found["date"]?.let { add("Date : ${day(it)}") }
-            found["id"]?.let { add("Séance visée : $it") }
-            found["name"]?.let { add("Nom : $it") }
+            found["date"]?.let { add("Date : ${day(it).clip()}") }
+            found["id"]?.let { add("Séance visée : ${it.clip()}") }
+            found["name"]?.let { add("Nom : ${it.clip()}") }
             when {
-                found["sport"] != null -> add("Sport : ${sport(found.getValue("sport"))}")
+                found["sport"] != null -> add("Sport : ${sport(found.getValue("sport")).clip()}")
                 found["name"]?.let(PlanRules::swim) == true -> add("Sport : Natation")
                 tool == "scheduleWorkout" && title != null && PlanRules.swim(title) -> add("Sport : Natation (d'après le titre proposé)")
             }

@@ -295,7 +295,7 @@ class LocalTools(
                 "réellement faits, à leur place. Répétitions et charge : celles de la montre, sauf reps et weight_kg donnés (à donner pour chaque " +
                 "exercice qui en remplace un du programme : la montre n'a enregistré que les valeurs prévues ; une série en plus de la montre " +
                 "demande reps). Biset ou superset enregistré en une seule série : un seul exercice avec les deux groupes musculaires " +
-                "(tonnage partagé). Remplace les déclarations précédentes de la séance. Récapitule ensuite le résultat à l'athlète.",
+                "(tonnage partagé). Séance déjà déclarée : le remplacement passe par une carte à valider. Récapitule ensuite le résultat à l'athlète.",
             buildJsonObject {
                 put("type", "object")
                 putJsonObject("properties") {
@@ -445,6 +445,7 @@ class LocalTools(
         BUILD_FRAME -> if (result.startsWith("Charpente enregistrée")) result.lineSequence().first().replace(" (onglet Plan)", "") else null
         SAVE_WEEKLY -> if (result.startsWith("Bilan enregistré")) "Bilan enregistré : semaine du ${args["week_start"]?.jsonPrimitive?.contentOrNull.orEmpty().take(10)}." else null
         SAVE_RACE_LESSONS -> result.takeIf { it.startsWith("Leçons enregistrées") }
+        LABEL_STRENGTH -> if (strengthSaved(result)) "Muscu : " + result.lineSequence().first() else null
         else -> null
     }
 
@@ -462,6 +463,8 @@ class LocalTools(
      * donc la note par son identifiant. [frozenMemories] : mémoire telle qu'affichée au début du tour.
      */
     suspend fun pin(name: String, args: JsonObject, frozenMemories: List<MemoryEntity>? = null): JsonObject {
+        // Séance désignée par son identifiant : une autre séance du même jour ne prendra pas sa place.
+        if (name == LABEL_STRENGTH) return strengthReplacement(args)?.let { JsonObject(args + ("label_id" to JsonPrimitive(it.labelId))) } ?: args
         if (name != FORGET) return args
         val number = (args["numero"] ?: args["id"])?.jsonPrimitive?.intOrNull
         val target = number?.let { MemoryBook.byNumber(frozenMemories ?: db.memories().all(), it) }
@@ -471,12 +474,37 @@ class LocalTools(
         }
     }
 
-    /** Vrai si cet appel doit attendre le tap : outil de [NEEDS_APPROVAL], sauf premières leçons d'une course (rien n'est perdu). */
+    /** Vrai si cet appel doit attendre le tap : outil de [NEEDS_APPROVAL], sauf première saisie (leçons d'une course, exercices d'une séance), où rien n'est perdu. */
     suspend fun needsApproval(name: String, args: JsonObject): Boolean {
         if (name !in NEEDS_APPROVAL || name !in names) return false
+        if (name == LABEL_STRENGTH) return strengthReplacement(args) != null
         if (name != SAVE_RACE_LESSONS) return true
         val race = args["race_id"]?.jsonPrimitive?.longOrNull?.let { db.races().get(it) }
         return !race?.lessons.isNullOrBlank() && lessons(args).isNotEmpty()
+    }
+
+    private fun date(args: JsonObject): LocalDate? =
+        args["date"]?.jsonPrimitive?.contentOrNull?.trim()?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+    private fun labelId(args: JsonObject): String? = args["label_id"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Exercices fournis à label_strength_session. */
+    private fun strengthLabels(args: JsonObject): List<StrengthLabel> =
+        (args["exercises"] as? JsonArray).orEmpty().mapNotNull { item ->
+            val o = item as? JsonObject ?: return@mapNotNull null
+            StrengthLabel(
+                exercise = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                sets = o["sets"]?.jsonPrimitive?.intOrNull ?: o["sets"]?.jsonPrimitive?.doubleOrNull?.toInt() ?: 0,
+                muscles = (o["muscles"] as? JsonArray).orEmpty().mapNotNull { m -> (m as? JsonPrimitive)?.contentOrNull?.let { MuscleGroup.fromKey(it) } },
+                reps = o["reps"]?.jsonPrimitive?.intOrNull ?: o["reps"]?.jsonPrimitive?.doubleOrNull?.toInt(),
+                weightKg = o["weight_kg"]?.jsonPrimitive?.doubleOrNull,
+            )
+        }
+
+    /** Exercices déjà déclarés que label_strength_session remplacerait ; null pour une première déclaration. */
+    private suspend fun strengthReplacement(args: JsonObject): StrengthLabeler.Replacement? {
+        val day = date(args) ?: return null
+        return strength?.replacement(day, labelId(args), strengthLabels(args))
     }
 
     /** Leçons fournies à save_race_lessons : trois lignes au plus. */
@@ -558,6 +586,17 @@ class LocalTools(
                 else -> Preview.None("Note #${args["numero"]?.jsonPrimitive?.intOrNull} introuvable.")
             }
         }
+        LABEL_STRENGTH -> {
+            val change = strengthReplacement(args)
+            // Mêmes contrôles qu'à l'écriture, avant la carte : une déclaration refusée revient tout de suite au coach.
+            val check = if (change == null) "" else strength!!.label(date(args)!!, change.labelId, strengthLabels(args), dryRun = true)
+            when {
+                change == null -> Preview.None("Séance introuvable ou sans exercices déclarés : rien à remplacer.")
+                !strengthSaved(check) -> Preview.None(check)
+                change.before == change.after -> Preview.None("Exercices déjà à jour : rien à valider.")
+                else -> Preview.Card(title = "Muscu du ${date(args)} : remplacer les exercices", before = change.before, after = change.after)
+            }
+        }
         SAVE_RACE_LESSONS -> {
             val race = args["race_id"]?.jsonPrimitive?.longOrNull?.let { db.races().get(it) }
             val new = lessons(args)
@@ -629,6 +668,7 @@ class LocalTools(
         FORGET -> result.startsWith("Note ") && "supprimée" in result
         UPDATE_RACE -> result.startsWith("Course #")
         SAVE_RACE_LESSONS -> result.startsWith("Leçons enregistrées")
+        LABEL_STRENGTH -> strengthSaved(result)
         else -> false
     }
 
@@ -638,8 +678,11 @@ class LocalTools(
         FORGET -> text == "Note déjà supprimée."
         UPDATE_RACE -> text.startsWith("Course déjà à jour")
         SAVE_RACE_LESSONS -> text.startsWith("Leçons déjà à jour")
+        LABEL_STRENGTH -> text.startsWith("Exercices déjà à jour")
         else -> false
     }
+
+    private fun strengthSaved(result: String) = result.startsWith("Séance du") && "enregistrée :" in result.lineSequence().first()
 
     private fun profileValue(p: AthleteProfileEntity, key: String): String = when (key) {
         "goals" -> p.goals
@@ -806,17 +849,7 @@ class LocalTools(
                 date == null -> "Erreur : date (YYYY-MM-DD) requise."
                 name == GET_STRENGTH -> strength.describe(date, labelId)
                 else -> {
-                    val labels = (args["exercises"] as? JsonArray).orEmpty().mapNotNull { item ->
-                        val o = item as? JsonObject ?: return@mapNotNull null
-                        StrengthLabel(
-                            exercise = o["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                            sets = o["sets"]?.jsonPrimitive?.intOrNull ?: o["sets"]?.jsonPrimitive?.doubleOrNull?.toInt() ?: 0,
-                            muscles = (o["muscles"] as? JsonArray).orEmpty().mapNotNull { m -> (m as? JsonPrimitive)?.contentOrNull?.let { MuscleGroup.fromKey(it) } },
-                            reps = o["reps"]?.jsonPrimitive?.intOrNull ?: o["reps"]?.jsonPrimitive?.doubleOrNull?.toInt(),
-                            weightKg = o["weight_kg"]?.jsonPrimitive?.doubleOrNull,
-                        )
-                    }
-                    strength.label(date, labelId, labels)
+                    strength.label(date, labelId, strengthLabels(args))
                 }
             }
         }
@@ -1011,10 +1044,10 @@ class LocalTools(
         /**
          * Outils locaux qui ne s'exécutent qu'après validation de l'athlète (carte avant / après, comme une écriture
          * COROS) : ils remplacent ou suppriment une donnée durable que rien d'autre ne permet de retrouver. Les ajouts
-         * (note, course, bilan, premières leçons : [needsApproval]) et l'ajustement borné d'une semaine s'exécutent directement, tracés dans la
+         * (note, course, bilan, premières leçons, première déclaration de muscu : [needsApproval]) et l'ajustement borné d'une semaine s'exécutent directement, tracés dans la
          * discussion ([audit]).
          */
-        val NEEDS_APPROVAL = setOf(UPDATE_PROFILE, BUILD_FRAME, ADAPT_FRAME, FORGET, UPDATE_RACE, SAVE_RACE_LESSONS)
+        val NEEDS_APPROVAL = setOf(UPDATE_PROFILE, BUILD_FRAME, ADAPT_FRAME, FORGET, UPDATE_RACE, SAVE_RACE_LESSONS, LABEL_STRENGTH)
 
         /** Identifiant de la note visée, posé par l'app sur la carte ([pin]). */
         private const val NOTE_ID = "note_id"

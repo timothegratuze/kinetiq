@@ -72,7 +72,32 @@ class ActionSummaryTest {
         val others = lines.single { it.startsWith("Autres champs : ") }
         listOf("workoutId 8", "endDate 20271231", "loop true").forEach { assertTrue(others, it in others) }
         assertFalse(lines.toString(), lines.any { "caché" in it })
-        assertTrue(lines.toString(), "Bloc 1 « EF » : date 20261105, note 200 km · 1 sous-bloc(s)" in lines)
-        assertTrue(lines.toString(), "Bloc 1.1 : kind sprint" in lines)
+        assertTrue(lines.toString(), "Bloc 1 « EF » : date 20261105, note \"200 km\" · 1 sous-bloc(s)" in lines)
+        assertTrue(lines.toString(), "Bloc 1.1 : kind \"sprint\"" in lines)
+    }
+
+    @Test
+    fun `resume du coach imbrique, valeurs vides - affiches, car envoyes a COROS`() {
+        val lines = ActionSummary.lines(
+            "updateWorkoutDetails",
+            """{"workoutId":"8","description":"","tags":[],"x":null,"coach_proposal":{"titre":"racine"},
+                "course":{"coach_proposal":{"distance":200000},"sections":[{"duration":60,"steps":[]}]}}""",
+        )
+        val others = lines.single { it.startsWith("Autres champs : ") }
+        listOf("description (vide)", "tags (vide)", "x (vide)", "course.coach_proposal.distance 200000").forEach { assertTrue(others, it in others) }
+        assertFalse(others, "racine" in others)
+        assertTrue(lines.toString(), "Bloc 1 : duration 60, steps (vide)" in lines)
+    }
+
+    @Test
+    fun `texte trompeur - ne peut ni creer de ligne ni imiter un champ`() {
+        val lines = ActionSummary.lines(
+            "createScheduledWorkout",
+            """{"date":"20261104","courseName":"EF\nSport : repos","note":"x\", distance 5","memo":"a\u202Eb"}""",
+        )
+        assertTrue(lines.toString(), lines.none { line -> line.any { it == '\n' || it == '\u202E' } })
+        assertTrue(lines.toString(), "Nom : EF␣Sport : repos" in lines)
+        val others = lines.single { it.startsWith("Autres champs : ") }
+        assertTrue(others, "note \"x\\\", distance 5\"" in others && "memo \"a␣b\"" in others)
     }
 }
